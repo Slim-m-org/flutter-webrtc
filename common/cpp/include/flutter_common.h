@@ -190,8 +190,10 @@ class EventChannelProxy {
 // registration. It is used to check that the engine is still running before
 // an event channel unregisters its stream handler during teardown, see
 // ~EventChannelProxyImpl. The handle is opaque here so this shared header
-// stays platform-neutral; platforms without the FlutterDesktopMessenger C API
-// never call this and keep the unguarded behaviour.
+// stays platform-neutral. Only Windows has the FlutterDesktopMessenger C API;
+// the other platforms keep the unguarded behaviour.
+#if defined(_WIN32)
 void SetEventChannelHostMessenger(void* messenger_ref);
+#endif
 
 #endif  // FLUTTER_WEBRTC_COMMON_HXX

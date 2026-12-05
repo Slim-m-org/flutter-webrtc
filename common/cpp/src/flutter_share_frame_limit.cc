@@ -1,8 +1,10 @@
-#include "flutter_share_size_limit.h"
+#include "flutter_share_frame_limit.h"
+
+#include <chrono>
 
 namespace flutter_webrtc_plugin {
 
-scoped_refptr<RTCVideoTrack> ShareSizeLimiter::Start(
+scoped_refptr<RTCVideoTrack> ShareFrameLimiter::Start(
     scoped_refptr<RTCPeerConnectionFactory> factory,
     scoped_refptr<RTCVideoTrack> capture_track,
     const std::string& track_id) {
@@ -15,7 +17,7 @@ scoped_refptr<RTCVideoTrack> ShareSizeLimiter::Start(
   return output;
 }
 
-void ShareSizeLimiter::Stop() {
+void ShareFrameLimiter::Stop() {
   if (capture_track_.get()) {
     // Returns once the capture thread has left OnFrame.
     capture_track_->RemoveRenderer(this);
@@ -24,7 +26,12 @@ void ShareSizeLimiter::Stop() {
   output_source_ = nullptr;
 }
 
-void ShareSizeLimiter::OnFrame(scoped_refptr<RTCVideoFrame> frame) {
+void ShareFrameLimiter::OnFrame(scoped_refptr<RTCVideoFrame> frame) {
+  const auto now = std::chrono::steady_clock::now().time_since_epoch();
+  if (!gate_.Admit(
+          std::chrono::duration_cast<std::chrono::microseconds>(now).count())) {
+    return;
+  }
   const I420View in{frame->width(),   frame->height(), frame->DataY(),
                     frame->StrideY(), frame->DataU(),  frame->StrideU(),
                     frame->DataV(),   frame->StrideV()};
