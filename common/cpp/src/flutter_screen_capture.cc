@@ -1,5 +1,5 @@
 #include "flutter_screen_capture.h"
-#include "flutter_share_size_limit.h"
+#include "flutter_share_frame_limit.h"
 #include "flutter_utf8_sanitize.h"
 #include "portal_session_guard.h"
 #include "portal_stream_watch.h"
@@ -722,19 +722,17 @@ void FlutterScreenCapture::GetDisplayMedia(
 
   // TODO: RTCVideoSource -> RTCVideoTrack
 
-  scoped_refptr<RTCVideoTrack> track;
-  if (size_limit) {
-    // The capturer cannot be asked for a size, so the track that is published
-    // reads the capture track through a limiter that scales the frames down.
-    scoped_refptr<RTCVideoTrack> capture_track =
-        base_->factory_->CreateVideoTrack(video_source,
-                                          (uuid + "-capture").c_str());
-    auto limiter = std::make_shared<ShareSizeLimiter>(*size_limit);
-    track = limiter->Start(base_->factory_, capture_track, uuid);
-    base_->track_releases_[uuid] = [limiter]() { limiter->Stop(); };
-  } else {
-    track = base_->factory_->CreateVideoTrack(video_source, uuid.c_str());
-  }
+  // The capturer can be asked for neither a size nor an even rate, so the
+  // track that is published reads the capture track through a limiter that
+  // drops the frames above the rate and scales the rest down.
+  scoped_refptr<RTCVideoTrack> capture_track =
+      base_->factory_->CreateVideoTrack(video_source,
+                                        (uuid + "-capture").c_str());
+  auto limiter = std::make_shared<ShareFrameLimiter>(
+      size_limit.value_or(FrameSize{}), fps);
+  scoped_refptr<RTCVideoTrack> track =
+      limiter->Start(base_->factory_, capture_track, uuid);
+  base_->track_releases_[uuid] = [limiter]() { limiter->Stop(); };
 
   EncodableList videoTracks;
   EncodableMap info;
@@ -752,7 +750,7 @@ void FlutterScreenCapture::GetDisplayMedia(
 
   base_->local_streams_[uuid] = stream;
 
-  desktop_capturer->Start(uint32_t(fps));
+  desktop_capturer->Start(PacedCaptureRate(fps));
 
   shared_result->Success(EncodableValue(params));
   };
