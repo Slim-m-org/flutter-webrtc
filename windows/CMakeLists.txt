@@ -50,6 +50,7 @@ add_library(${PLUGIN_NAME} SHARED
   "default_audio_endpoint.cc"
   "loopback_capturer_factory.cc"
   "flutter_webrtc_plugin.cc"
+  "hardware_encoder_probe.cc"
   "task_runner_windows.cc"
 )
 
