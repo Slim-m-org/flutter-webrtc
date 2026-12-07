@@ -2,6 +2,7 @@
 
 #include "flutter_common.h"
 #include "flutter_webrtc.h"
+#include "hardware_encoder_probe.h"
 #include "task_runner_windows.h"
 
 #include <flutter/plugin_registrar_windows.h>
@@ -87,6 +88,10 @@ void FlutterWebRTCPluginRegisterWithRegistrar(
   // common/cpp/src/flutter_common.cc.
   SetEventChannelHostMessenger(
       FlutterDesktopPluginRegistrarGetMessenger(registrar));
+  RegisterHardwareEncoderProbe(
+      flutter::PluginRegistrarManager::GetInstance()
+          ->GetRegistrar<flutter::PluginRegistrarWindows>(registrar)
+          ->messenger());
   flutter_webrtc_plugin::FlutterWebRTCPluginImpl::RegisterWithRegistrar(
       flutter::PluginRegistrarManager::GetInstance()
           ->GetRegistrar<flutter::PluginRegistrarWindows>(registrar));
