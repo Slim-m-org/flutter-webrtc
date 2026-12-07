@@ -1,6 +1,7 @@
 #include "flutter_webrtc/flutter_web_r_t_c_plugin.h"
 
 #include "flutter_common.h"
+#include "libwebrtc.h"
 #include "flutter_webrtc.h"
 #include "task_runner_linux.h"
 
@@ -29,7 +30,33 @@ class FlutterWebRTCPluginImpl : public FlutterWebRTCPlugin {
           plugin_pointer->HandleMethodCall(call, std::move(result));
         });
 
+    plugin_hw_channel(registrar, plugin.get());
+
     registrar->AddPlugin(std::move(plugin));
+  }
+
+  // Answers 'probe' with whether a GPU H.264 encoder can really open a session.
+  static void plugin_hw_channel(PluginRegistrar* registrar,
+                                FlutterWebRTCPluginImpl* plugin) {
+    plugin->hw_channel_ = std::make_unique<MethodChannel>(
+        registrar->messenger(), "slimm/hardware_encoder",
+        &flutter::StandardMethodCodec::GetInstance());
+    plugin->hw_channel_->SetMethodCallHandler([](const auto& call,
+                                                 auto result) {
+      if (call.method_name() != "probe") {
+        result->NotImplemented();
+        return;
+      }
+      char name[32] = {0};
+      const bool available =
+          libwebrtc::LibWebRTC::ProbeHardwareH264Encoder(name, sizeof(name));
+      flutter::EncodableMap reply;
+      reply[flutter::EncodableValue("available")] =
+          flutter::EncodableValue(available);
+      reply[flutter::EncodableValue("name")] =
+          flutter::EncodableValue(std::string(available ? name : ""));
+      result->Success(flutter::EncodableValue(reply));
+    });
   }
 
   virtual ~FlutterWebRTCPluginImpl() {
@@ -69,6 +96,7 @@ class FlutterWebRTCPluginImpl : public FlutterWebRTCPlugin {
 
  private:
   std::unique_ptr<MethodChannel> channel_;
+  std::unique_ptr<MethodChannel> hw_channel_;
   std::unique_ptr<FlutterWebRTC> webrtc_;
   BinaryMessenger* messenger_;
   TextureRegistrar* textures_;
