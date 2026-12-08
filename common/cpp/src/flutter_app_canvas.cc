@@ -26,10 +26,10 @@ void Blit(const uint8_t* src,
           int dst_stride,
           int dst_w,
           int dst_h) {
-  const int from_x = std::max(0, -dst_x);
-  const int from_y = std::max(0, -dst_y);
-  const int to_x = std::min(src_w, dst_w - dst_x);
-  const int to_y = std::min(src_h, dst_h - dst_y);
+  const int from_x = (std::max)(0, -dst_x);
+  const int from_y = (std::max)(0, -dst_y);
+  const int to_x = (std::min)(src_w, dst_w - dst_x);
+  const int to_y = (std::min)(src_h, dst_h - dst_y);
   if (to_x <= from_x) {
     return;
   }
@@ -52,11 +52,11 @@ bool AppCanvas::Compose(const std::vector<AppWindowLayer>& layers) {
     }
     const int x = Even(layer.x);
     const int y = Even(layer.y);
-    left = any ? std::min(left, x) : x;
-    top = any ? std::min(top, y) : y;
-    right = any ? std::max(right, x + layer.frame.width) : x + layer.frame.width;
+    left = any ? (std::min)(left, x) : x;
+    top = any ? (std::min)(top, y) : y;
+    right = any ? (std::max)(right, x + layer.frame.width) : x + layer.frame.width;
     bottom =
-        any ? std::max(bottom, y + layer.frame.height) : y + layer.frame.height;
+        any ? (std::max)(bottom, y + layer.frame.height) : y + layer.frame.height;
     any = true;
   }
   if (!any) {

@@ -160,7 +160,7 @@ void AppShare::Reconcile(const std::vector<ApplicationWindow>& windows) {
 
 void AppShare::ComposeLoop() {
   const auto interval = std::chrono::microseconds(
-      static_cast<int64_t>(1e6 / std::max(fps_, 1.0)));
+      static_cast<int64_t>(1e6 / (std::max)(fps_, 1.0)));
   auto next = std::chrono::steady_clock::now();
   while (!stopping_) {
     Compose();
