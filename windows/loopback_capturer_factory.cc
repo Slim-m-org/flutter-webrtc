@@ -1,6 +1,7 @@
 #ifdef _WIN32
 
 #include "application_loopback_capturer.h"
+#include "application_windows.h"
 
 namespace flutter_webrtc_plugin {
 
@@ -14,7 +15,10 @@ namespace flutter_webrtc_plugin {
 std::unique_ptr<LoopbackCapturer> CreateLoopbackCapturer(
     const std::string& source_id) {
   auto* cap = new ApplicationLoopbackCapturer();
-  if (source_id != "0") {
+  if (const unsigned app_pid = ApplicationPidFromSourceId(source_id)) {
+    // The whole process tree, so a browser's or an Electron app's helper processes count.
+    cap->SetTargetProcessId(app_pid);
+  } else if (source_id != "0") {
     try {
       HWND hwnd = reinterpret_cast<HWND>(
           static_cast<uintptr_t>(std::stoull(source_id)));

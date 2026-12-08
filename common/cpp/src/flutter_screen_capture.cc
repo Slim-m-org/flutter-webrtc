@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <optional>
 #include <stdexcept>
 
 #ifdef __linux__
@@ -276,11 +277,15 @@ bool FlutterScreenCapture::BuildDesktopSourcesList(const EncodableList& types,
   std::lock_guard<std::mutex> build_lock(build_mutex_);
   size_t size = types.size();
   std::vector<scoped_refptr<MediaSource>> sources;
+  std::optional<std::vector<ApplicationInfo>> applications;
   // Publishes whatever was built so far, also when an unknown type stops the
   // build early, as the list was always left that way before.
-  auto publish = [this, &sources]() {
+  auto publish = [this, &sources, &applications]() {
     std::lock_guard<std::mutex> lock(sources_mutex_);
     sources_ = std::move(sources);
+    if (applications) {
+      applications_ = std::move(*applications);
+    }
   };
   for (size_t i = 0; i < size; i++) {
     std::string type_str = GetValue<std::string>(types[i]);
@@ -289,6 +294,11 @@ bool FlutterScreenCapture::BuildDesktopSourcesList(const EncodableList& types,
       desktop_type = DesktopType::kScreen;
     } else if (type_str == "window") {
       desktop_type = DesktopType::kWindow;
+    } else if (type_str == "application") {
+#ifdef _WIN32
+      applications = ListApplications();
+#endif
+      continue;
     } else {
       publish();
       return false;
@@ -347,6 +357,24 @@ EncodableValue FlutterScreenCapture::SourcesReply() {
     info[EncodableValue("type")] =
         EncodableValue(source->type() == kWindow ? "window" : "screen");
     // TODO "thumbnailSize"
+    info[EncodableValue("thumbnailSize")] = EncodableMap{
+        {EncodableValue("width"), EncodableValue(0)},
+        {EncodableValue("height"), EncodableValue(0)},
+    };
+    sources.push_back(EncodableValue(info));
+  }
+  std::vector<ApplicationInfo> applications;
+  {
+    std::lock_guard<std::mutex> lock(sources_mutex_);
+    applications = applications_;
+  }
+  for (const ApplicationInfo& app : applications) {
+    EncodableMap info;
+    info[EncodableValue("id")] =
+        EncodableValue(kApplicationSourcePrefix + std::to_string(app.pid));
+    info[EncodableValue("name")] =
+        EncodableValue(SanitizeUtf8ForFlutter(app.name));
+    info[EncodableValue("type")] = EncodableValue("application");
     info[EncodableValue("thumbnailSize")] = EncodableMap{
         {EncodableValue("width"), EncodableValue(0)},
         {EncodableValue("height"), EncodableValue(0)},
@@ -518,6 +546,50 @@ void FlutterScreenCapture::OnLoopbackError(const std::string& source_id) {
   base_->event_channel()->Success(EncodableValue(info));
 }
 
+void FlutterScreenCapture::OnApplicationLost(const std::string& source_id) {
+  EncodableMap info;
+  info[EncodableValue("event")] = "desktopCapturerError";
+  info[EncodableValue("id")] = EncodableValue(source_id);
+  base_->event_channel()->Success(EncodableValue(info));
+}
+
+AppShareHost FlutterScreenCapture::ApplicationShareHost(
+    unsigned pid,
+    const std::string& source_id,
+    bool show_cursor) {
+  AppShareHost host;
+#ifdef _WIN32
+  host.list_windows = [pid]() { return WindowsOfApplication(pid); };
+#else
+  host.list_windows = []() { return std::vector<ApplicationWindow>(); };
+#endif
+  host.open_window = [this, show_cursor](const std::string& id) {
+    // A window that opened after the list was built is not in it yet.
+    scoped_refptr<MediaSource> source = FindSource(id);
+    if (!source.get()) {
+      BuildDesktopSourcesList({EncodableValue("window")}, true);
+      source = FindSource(id);
+    }
+    scoped_refptr<RTCDesktopCapturer> capturer;
+    if (source.get() && !closing_) {
+      capturer =
+          base_->desktop_device_->CreateDesktopCapturer(source, show_cursor);
+    }
+    if (capturer.get()) {
+      capturer->RegisterDesktopCapturerObserver(observer_proxy_);
+      std::lock_guard<std::mutex> lock(capturers_mutex_);
+      active_capturers_.push_back(capturer);
+    }
+    return capturer;
+  };
+  host.close_window = [](scoped_refptr<RTCDesktopCapturer> capturer) {
+    // OnStop hands the last reference to the worker.
+    capturer->Stop();
+  };
+  host.on_lost = [this, source_id]() { OnApplicationLost(source_id); };
+  return host;
+}
+
 void FlutterScreenCapture::OnError(scoped_refptr<RTCDesktopCapturer> capturer) {
   // Tells Dart the share's source is gone, e.g. its window was closed.
   EncodableMap info;
@@ -608,8 +680,12 @@ void FlutterScreenCapture::GetDisplayMedia(
   EncodableMap params;
   params[EncodableValue("streamId")] = EncodableValue(uuid);
 
+  // An application share has no source of its own: it opens one per window.
+  const unsigned app_pid = ApplicationPidFromSourceId(source_id);
+
   // Checked before any audio starts, so a failed share leaves no capture behind.
-  scoped_refptr<MediaSource> source = FindSource(source_id);
+  scoped_refptr<MediaSource> source =
+      app_pid ? scoped_refptr<MediaSource>() : FindSource(source_id);
 
 #ifdef __linux__
   // If the caller didn't specify a source (source_id == "0"), fall back to
@@ -636,18 +712,29 @@ void FlutterScreenCapture::GetDisplayMedia(
   }
 #endif
 
-  if (!source.get()) {
+  if (!source.get() && !app_pid) {
     result->Error("Bad Arguments", "source not found!");
     return;
   }
 
-  scoped_refptr<RTCDesktopCapturer> desktop_capturer =
-      base_->desktop_device_->CreateDesktopCapturer(source, show_cursor);
-
-  if (!desktop_capturer.get()) {
-    result->Error("Bad Arguments", "CreateDesktopCapturer failed!");
-    return;
+  scoped_refptr<RTCDesktopCapturer> desktop_capturer;
+  std::shared_ptr<AppShare> app_share;
+  if (app_pid) {
+    app_share = std::make_shared<AppShare>(
+        ApplicationShareHost(app_pid, source_id, show_cursor),
+        size_limit.value_or(FrameSize{}), fps);
+  } else {
+    desktop_capturer =
+        base_->desktop_device_->CreateDesktopCapturer(source, show_cursor);
+    if (!desktop_capturer.get()) {
+      result->Error("Bad Arguments", "CreateDesktopCapturer failed!");
+      return;
+    }
   }
+  // Names what the share's audio belongs to, so it stops with the share.
+  const void* const share_owner =
+      app_share ? static_cast<const void*>(app_share.get())
+                : static_cast<const void*>(desktop_capturer.get());
 
   // AUDIO
 
@@ -671,7 +758,8 @@ void FlutterScreenCapture::GetDisplayMedia(
   const EncodableMap constraints_copy = constraints;
 
   auto finish = [this, shared_result, stream, params, uuid, desktop_capturer,
-                 constraints_copy, fps, size_limit](AudioStart audio) mutable {
+                 app_share, share_owner, constraints_copy, fps,
+                 size_limit](AudioStart audio) mutable {
     if (audio.first) {
       EncodableMap audio_info;
       audio_info[EncodableValue("id")] =
@@ -687,7 +775,7 @@ void FlutterScreenCapture::GetDisplayMedia(
       audioTracks.push_back(EncodableValue(audio_info));
       params[EncodableValue("audioTracks")] = EncodableValue(audioTracks);
 
-      audio.first->owner = desktop_capturer.get();
+      audio.first->owner = share_owner;
       auto replaced = std::make_shared<Loopback>(
           loopback_.Replace(std::move(*audio.first)));
       PostToWorker([replaced]() { replaced->Stop(); });
@@ -707,32 +795,42 @@ void FlutterScreenCapture::GetDisplayMedia(
     video_constraints = GetValue<EncodableMap>(video_it->second);
   }
 
-  desktop_capturer->RegisterDesktopCapturerObserver(observer_proxy_);
-  {
-    std::lock_guard<std::mutex> lock(capturers_mutex_);
-    active_capturers_.push_back(desktop_capturer);
+  scoped_refptr<RTCVideoTrack> track;
+  if (app_share) {
+    track = app_share->Start(base_->factory_, uuid);
+    base_->track_releases_[uuid] = [this, app_share, share_owner]() {
+      app_share->Stop();
+      Loopback retired = loopback_.TakeFor(share_owner);
+      if (retired) {
+        auto retiring = std::make_shared<Loopback>(std::move(retired));
+        PostToWorker([retiring]() { retiring->Stop(); });
+      }
+    };
+  } else {
+    desktop_capturer->RegisterDesktopCapturerObserver(observer_proxy_);
+    {
+      std::lock_guard<std::mutex> lock(capturers_mutex_);
+      active_capturers_.push_back(desktop_capturer);
+    }
+
+    const char* video_source_label = "screen_capture_input";
+
+    scoped_refptr<RTCVideoSource> video_source =
+        base_->factory_->CreateDesktopSource(
+            desktop_capturer, video_source_label,
+            base_->ParseMediaConstraints(video_constraints));
+
+    // The capturer can be asked for neither a size nor an even rate, so the
+    // track that is published reads the capture track through a limiter that
+    // drops the frames above the rate and scales the rest down.
+    scoped_refptr<RTCVideoTrack> capture_track =
+        base_->factory_->CreateVideoTrack(video_source,
+                                          (uuid + "-capture").c_str());
+    auto limiter = std::make_shared<ShareFrameLimiter>(
+        size_limit.value_or(FrameSize{}), fps);
+    track = limiter->Start(base_->factory_, capture_track, uuid);
+    base_->track_releases_[uuid] = [limiter]() { limiter->Stop(); };
   }
-
-  const char* video_source_label = "screen_capture_input";
-
-  scoped_refptr<RTCVideoSource> video_source =
-      base_->factory_->CreateDesktopSource(
-          desktop_capturer, video_source_label,
-          base_->ParseMediaConstraints(video_constraints));
-
-  // TODO: RTCVideoSource -> RTCVideoTrack
-
-  // The capturer can be asked for neither a size nor an even rate, so the
-  // track that is published reads the capture track through a limiter that
-  // drops the frames above the rate and scales the rest down.
-  scoped_refptr<RTCVideoTrack> capture_track =
-      base_->factory_->CreateVideoTrack(video_source,
-                                        (uuid + "-capture").c_str());
-  auto limiter = std::make_shared<ShareFrameLimiter>(
-      size_limit.value_or(FrameSize{}), fps);
-  scoped_refptr<RTCVideoTrack> track =
-      limiter->Start(base_->factory_, capture_track, uuid);
-  base_->track_releases_[uuid] = [limiter]() { limiter->Stop(); };
 
   EncodableList videoTracks;
   EncodableMap info;
@@ -750,7 +848,9 @@ void FlutterScreenCapture::GetDisplayMedia(
 
   base_->local_streams_[uuid] = stream;
 
-  desktop_capturer->Start(CapturerRate(fps));
+  if (desktop_capturer.get()) {
+    desktop_capturer->Start(CapturerRate(fps));
+  }
 
   shared_result->Success(EncodableValue(params));
   };

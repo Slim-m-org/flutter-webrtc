@@ -15,6 +15,8 @@
 
 #include "alive_guard.h"
 
+#include "application_windows.h"
+#include "flutter_app_share.h"
 #include "loopback_capturer.h"
 #include "loopback_session.h"
 #include "rtc_audio_source.h"
@@ -66,6 +68,9 @@ class FlutterScreenCapture : public MediaListObserver,
 
   void OnLoopbackError(const std::string& source_id);
 
+  // Tells Dart the application share `source_id` has no window left.
+  void OnApplicationLost(const std::string& source_id);
+
  private:
   class ObserverProxy;
 
@@ -79,6 +84,11 @@ class FlutterScreenCapture : public MediaListObserver,
   // Copies of `sources_` and a lookup in it, taken under `sources_mutex_`.
   std::vector<scoped_refptr<MediaSource>> SourcesSnapshot();
   scoped_refptr<MediaSource> FindSource(const std::string& source_id);
+
+  // What an application share needs to capture one of its windows.
+  AppShareHost ApplicationShareHost(unsigned pid,
+                                    const std::string& source_id,
+                                    bool show_cursor);
 
   // Runs `task` on `worker_thread_`, in order with the other queued tasks.
   void PostToWorker(std::function<void()> task);
@@ -125,6 +135,9 @@ class FlutterScreenCapture : public MediaListObserver,
   // libwebrtc media lists. Never taken on the platform thread on Windows.
   std::mutex build_mutex_;
   std::map<DesktopType, scoped_refptr<RTCDesktopMediaList>> medialist_;
+
+  // The applications the last listing found, as source ids and names.
+  std::vector<ApplicationInfo> applications_;
 
   // The last built source list. Held only briefly, never while enumerating,
   // so the platform thread can take it without waiting on the enumeration.
