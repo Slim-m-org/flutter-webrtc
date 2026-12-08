@@ -14,10 +14,22 @@
 #include "application_windows.h"
 #include "flutter_app_canvas.h"
 #include "flutter_frame_fit.h"
-#include "flutter_webrtc_base.h"
 #include "rtc_desktop_capturer.h"
+#include "rtc_peerconnection_factory.h"
+#include "rtc_video_frame.h"
+#include "rtc_video_renderer.h"
+#include "rtc_video_source.h"
+#include "rtc_video_track.h"
 
 namespace flutter_webrtc_plugin {
+
+using libwebrtc::RTCDesktopCapturer;
+using libwebrtc::RTCPeerConnectionFactory;
+using libwebrtc::RTCVideoFrame;
+using libwebrtc::RTCVideoRenderer;
+using libwebrtc::RTCVideoSource;
+using libwebrtc::RTCVideoTrack;
+using libwebrtc::scoped_refptr;
 
 // What an AppShare needs from the plugin around it.
 struct AppShareHost {
@@ -71,6 +83,9 @@ class AppShare {
   std::map<std::string, std::shared_ptr<Feed>> feeds_;
   // Window ids from the one at the back to the one in front.
   std::vector<std::string> back_to_front_;
+
+  // The windows that could not be opened, with when that was. Poll thread only.
+  std::map<std::string, std::chrono::steady_clock::time_point> unopened_;
 
   AppCanvas canvas_;
   std::atomic<bool> stopping_{false};

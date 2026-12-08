@@ -1,6 +1,7 @@
 #include "flutter_app_share.h"
 
 #include <algorithm>
+#include <iterator>
 
 #include "flutter_frame_rate_gate.h"
 #include "rtc_mediaconstraints.h"
@@ -11,10 +12,15 @@
 
 namespace flutter_webrtc_plugin {
 
+using libwebrtc::RTCMediaConstraints;
+
 namespace {
 
 constexpr auto kPollInterval = std::chrono::milliseconds(100);
 constexpr auto kLostAfter = std::chrono::seconds(3);
+// Opening a window rebuilds the whole window list, so one that cannot be
+// captured, such as an untitled popup, is not tried again on every poll.
+constexpr auto kRetryOpenAfter = std::chrono::seconds(2);
 
 }  // namespace
 
@@ -134,14 +140,27 @@ void AppShare::Reconcile(const std::vector<ApplicationWindow>& windows) {
     feed->track->RemoveRenderer(feed.get());
     host_.close_window(std::move(feed->capturer));
   }
+  for (auto it = unopened_.begin(); it != unopened_.end();) {
+    const bool listed =
+        std::any_of(windows.begin(), windows.end(),
+                    [&it](const ApplicationWindow& w) { return w.id == it->first; });
+    it = listed ? std::next(it) : unopened_.erase(it);
+  }
+  const auto now = std::chrono::steady_clock::now();
   for (const ApplicationWindow& window : opening) {
     if (window.minimized || stopping_) {
       continue;
     }
-    scoped_refptr<RTCDesktopCapturer> capturer = host_.open_window(window.id);
-    if (!capturer.get()) {
+    const auto failed = unopened_.find(window.id);
+    if (failed != unopened_.end() && now - failed->second < kRetryOpenAfter) {
       continue;
     }
+    scoped_refptr<RTCDesktopCapturer> capturer = host_.open_window(window.id);
+    if (!capturer.get()) {
+      unopened_[window.id] = now;
+      continue;
+    }
+    unopened_.erase(window.id);
     auto feed = std::make_shared<Feed>();
     feed->capturer = capturer;
     feed->x = window.x;

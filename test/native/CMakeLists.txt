@@ -79,13 +79,19 @@ add_executable(thread_tests
   bounded_task_test.cc
   com_scope_test.cc
   alive_guard_test.cc
+  app_share_test.cc
   check_registry.cc
   main.cc
+  "${ROOT}/common/cpp/src/flutter_app_share.cc"
+  "${ROOT}/common/cpp/src/flutter_app_canvas.cc"
+  "${ROOT}/common/cpp/src/flutter_frame_fit.cc"
+  "${ROOT}/common/cpp/src/flutter_frame_rate_gate.cc"
 )
 target_include_directories(thread_tests PRIVATE
   "${CMAKE_CURRENT_LIST_DIR}/stub"
   "${ROOT}/common/cpp/portable"
   "${ROOT}/common/cpp/include"
+  "${ROOT}/linux/flutter/include"
 )
 target_link_libraries(thread_tests PRIVATE Threads::Threads)
 if(UNIX)
