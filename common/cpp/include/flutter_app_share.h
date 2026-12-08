@@ -49,6 +49,8 @@ class AppShare {
       const std::string& track_id);
 
   // After this returns no frame is in flight and every window capturer is closed.
+  // It joins the poll thread, which may be listing windows, and listing this
+  // process's windows waits on the platform thread: never call it there.
   void Stop();
 
  private:

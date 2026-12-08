@@ -6,6 +6,7 @@
 
 #include "task_runner.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <optional>
@@ -160,6 +161,10 @@ FlutterScreenCapture::~FlutterScreenCapture() {
   closing_ = true;
   alive_->store(false);
 
+  // Before the observer goes, so each window capturer's stop still hands its
+  // last reference to the worker.
+  StopApplicationShares();
+
   // From here on libwebrtc callbacks no longer reach this object.
   observer_proxy_->Detach();
 
@@ -187,20 +192,50 @@ void FlutterScreenCapture::StopWorker() {
     worker_stopping_ = true;
   }
   worker_cv_.notify_all();
-#ifdef _WIN32
   // The task in progress may be enumerating or capturing windows of this
-  // process, which sends messages to this thread and waits for the answer.
-  // Keep answering sent messages until the worker is done. Posted messages
-  // are left in the queue.
-  while (!worker_exited_) {
-    MsgWaitForMultipleObjects(0, nullptr, FALSE, 10, QS_SENDMESSAGE);
-    MSG msg;
-    PeekMessage(&msg, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
-  }
-#endif
+  // process.
+  WaitAnsweringSentMessages([this] { return worker_exited_.load(); });
   if (worker_thread_.joinable()) {
     worker_thread_.join();
   }
+}
+
+void FlutterScreenCapture::WaitAnsweringSentMessages(
+    const std::function<bool()>& done) {
+  // Posted messages are left in the queue.
+  while (!done()) {
+#ifdef _WIN32
+    MsgWaitForMultipleObjects(0, nullptr, FALSE, 10, QS_SENDMESSAGE);
+    MSG msg;
+    PeekMessage(&msg, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+#else
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+#endif
+  }
+}
+
+void FlutterScreenCapture::StopApplicationShares() {
+  std::vector<std::shared_ptr<AppShare>> shares;
+  {
+    std::lock_guard<std::mutex> lock(app_shares_mutex_);
+    for (const std::weak_ptr<AppShare>& weak : app_shares_) {
+      if (std::shared_ptr<AppShare> share = weak.lock()) {
+        shares.push_back(std::move(share));
+      }
+    }
+    app_shares_.clear();
+  }
+  if (shares.empty()) {
+    return;
+  }
+  auto stopped = std::make_shared<std::atomic<bool>>(false);
+  PostToWorker([shares, stopped]() {
+    for (const std::shared_ptr<AppShare>& share : shares) {
+      share->Stop();
+    }
+    stopped->store(true);
+  });
+  WaitAnsweringSentMessages([&stopped] { return stopped->load(); });
 }
 
 void FlutterScreenCapture::PostToWorker(std::function<void()> task) {
@@ -798,13 +833,31 @@ void FlutterScreenCapture::GetDisplayMedia(
   scoped_refptr<RTCVideoTrack> track;
   if (app_share) {
     track = app_share->Start(base_->factory_, uuid);
-    base_->track_releases_[uuid] = [this, app_share, share_owner]() {
-      app_share->Stop();
+    {
+      std::lock_guard<std::mutex> lock(app_shares_mutex_);
+      app_shares_.push_back(app_share);
+    }
+    base_->track_releases_[uuid] = [this, alive = alive_, app_share,
+                                    share_owner]() {
+      // Released after this object is gone, the share was stopped with it.
+      if (!alive->load()) {
+        return;
+      }
       Loopback retired = loopback_.TakeFor(share_owner);
       if (retired) {
         auto retiring = std::make_shared<Loopback>(std::move(retired));
         PostToWorker([retiring]() { retiring->Stop(); });
       }
+      // Not on the platform thread: see `app_shares_`.
+      PostToWorker([app_share]() { app_share->Stop(); });
+      std::lock_guard<std::mutex> lock(app_shares_mutex_);
+      app_shares_.erase(
+          std::remove_if(app_shares_.begin(), app_shares_.end(),
+                         [&app_share](const std::weak_ptr<AppShare>& weak) {
+                           return weak.expired() ||
+                                  weak.lock() == app_share;
+                         }),
+          app_shares_.end());
     };
   } else {
     desktop_capturer->RegisterDesktopCapturerObserver(observer_proxy_);

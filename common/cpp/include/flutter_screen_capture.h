@@ -95,6 +95,13 @@ class FlutterScreenCapture : public MediaListObserver,
   void WorkerLoop();
   void StopWorker();
 
+  // Waits for `done` while answering the messages other threads send to this
+  // thread's windows, so a thread listing or capturing them is not stuck.
+  void WaitAnsweringSentMessages(const std::function<bool()>& done);
+
+  // Stops every application share still running, on the worker, and waits.
+  void StopApplicationShares();
+
   // Answers a method call on the platform thread. The Windows plugin hands
   // over results without a task runner, so a result must not be completed
   // from the worker thread directly.
@@ -151,6 +158,14 @@ class FlutterScreenCapture : public MediaListObserver,
   // platform thread is blocked on, it could deadlock.
   std::mutex capturers_mutex_;
   std::vector<scoped_refptr<RTCDesktopCapturer>> active_capturers_;
+
+  // The application shares started here. Their poll threads list windows
+  // through this object, so the destructor stops the ones still running. An
+  // application share is only ever stopped on the worker thread: stopping
+  // joins its poll thread, which may be building the window list, and that
+  // waits on the platform thread's windows.
+  std::mutex app_shares_mutex_;
+  std::vector<std::weak_ptr<AppShare>> app_shares_;
 
   // The system audio of the share in progress, empty without loopback support.
   // Keyed to its capturer, because a capturer's stop event can arrive after a
