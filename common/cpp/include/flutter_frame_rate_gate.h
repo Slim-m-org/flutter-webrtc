@@ -6,16 +6,13 @@
 
 namespace flutter_webrtc_plugin {
 
-// The rate to start libwebrtc's desktop capturer at so a share still reaches
-// `fps`.
+// The rate to start libwebrtc's desktop capturer at for a share of `fps`.
 //
-// That capturer waits a whole 1000/rate ms after each capture and its
-// conversion to I420 finish, so asked for 30 it delivers 1000 / (33 + that
-// work) frames a second, about 20 on a busy machine. Asking for twice the rate
-// leaves half of every frame's interval for the work, and a FrameRateGate
-// takes the stream back down to `fps`. The capturer never waits less than
-// 16 ms, so anything from 30 up asks for 60.
-uint32_t PacedCaptureRate(double fps);
+// The capturer schedules each capture a fixed 1000/rate ms after the last one
+// started, so it delivers the rate it is asked for. It truncates that interval
+// to whole milliseconds, so it can run a little fast, and a FrameRateGate takes
+// the stream back down to `fps`. It treats anything from 60 up as 60.
+uint32_t CapturerRate(double fps);
 
 // Lets frames through at no more than a set rate, evenly spread, and drops the
 // rest before anything is done with them.

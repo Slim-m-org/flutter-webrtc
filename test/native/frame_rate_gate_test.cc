@@ -7,7 +7,7 @@
 namespace {
 
 using flutter_webrtc_plugin::FrameRateGate;
-using flutter_webrtc_plugin::PacedCaptureRate;
+using flutter_webrtc_plugin::CapturerRate;
 
 // Frames kept out of `seconds` of arrivals spaced by `periods_us` in turn.
 int KeptOver(FrameRateGate& gate,
@@ -25,23 +25,34 @@ int KeptOver(FrameRateGate& gate,
 
 }  // namespace
 
-TEST(RateGate_TheCapturerIsAskedForTwiceTheRateUpTo60) {
-  CHECK(PacedCaptureRate(15) == 30);
-  CHECK(PacedCaptureRate(30) == 60);
-  CHECK(PacedCaptureRate(60) == 60);
-  CHECK(PacedCaptureRate(24.5) == 49);
-  CHECK(PacedCaptureRate(0.2) == 1);
-  CHECK(PacedCaptureRate(0) == 60);
-  CHECK(PacedCaptureRate(-5) == 60);
+TEST(RateGate_TheCapturerIsAskedForTheRateUpTo60) {
+  CHECK(CapturerRate(15) == 15);
+  CHECK(CapturerRate(30) == 30);
+  CHECK(CapturerRate(60) == 60);
+  CHECK(CapturerRate(144) == 60);
+  CHECK(CapturerRate(24.5) == 25);
+  CHECK(CapturerRate(0.2) == 1);
+  CHECK(CapturerRate(0) == 60);
+  CHECK(CapturerRate(-5) == 60);
 }
 
-// The capturer asked for 60 sleeps 16 ms plus its own work between frames.
+// A capturer asked for 60 truncates its 16.7 ms interval to 16 ms.
 TEST(RateGate_AFasterCaptureComesOutAtTheRate) {
   for (int64_t work_us : {0, 3000, 9000, 14000}) {
     FrameRateGate gate(30);
     const int kept = KeptOver(gate, 10, {16000 + work_us});
     CHECK(kept >= 299 && kept <= 301);
   }
+}
+
+// The capturer asked for 30 or 60 waits 33 or 16 ms, a little under the share's interval.
+TEST(RateGate_ACapturerAskedForTheRateComesOutAtTheRate) {
+  FrameRateGate at30(30);
+  const int kept30 = KeptOver(at30, 10, {33000});
+  CHECK(kept30 >= 299 && kept30 <= 301);
+  FrameRateGate at60(60);
+  const int kept60 = KeptOver(at60, 10, {16000});
+  CHECK(kept60 >= 599 && kept60 <= 601);
 }
 
 TEST(RateGate_JitteryArrivalsStillAverageTheRate) {

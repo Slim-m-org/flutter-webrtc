@@ -750,7 +750,7 @@ void FlutterScreenCapture::GetDisplayMedia(
 
   base_->local_streams_[uuid] = stream;
 
-  desktop_capturer->Start(PacedCaptureRate(fps));
+  desktop_capturer->Start(CapturerRate(fps));
 
   shared_result->Success(EncodableValue(params));
   };
