@@ -151,8 +151,13 @@ BOOL CALLBACK CollectWindows(HWND hwnd, LPARAM param) {
   window.y = rect.top;
   window.width = rect.right - rect.left;
   window.height = rect.bottom - rect.top;
-  if (window.minimized ||
-      (window.width >= kSmallestWindow && window.height >= kSmallestWindow)) {
+  if (window.minimized) {
+    collector->out->push_back(window);
+    return TRUE;
+  }
+  // A window on no monitor shows nothing, and would stretch the canvas to reach it.
+  if (window.width >= kSmallestWindow && window.height >= kSmallestWindow &&
+      MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) != nullptr) {
     collector->out->push_back(window);
   }
   return TRUE;
