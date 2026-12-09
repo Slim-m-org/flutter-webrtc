@@ -44,6 +44,7 @@ add_library(${PLUGIN_NAME} SHARED
   "../common/cpp/src/flutter_frame_rate_gate.cc"
   "../common/cpp/src/flutter_frame_fit.cc"
   "../common/cpp/src/flutter_app_canvas.cc"
+  "../common/cpp/src/flutter_app_output_size.cc"
   "../common/cpp/src/flutter_app_share.cc"
   "../common/cpp/src/application_source_id.cc"
   "../common/cpp/src/flutter_webrtc.cc"

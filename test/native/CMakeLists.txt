@@ -22,6 +22,7 @@ add_executable(native_tests
   frame_fit_reference.cc
   frame_rate_gate_test.cc
   app_canvas_test.cc
+  app_output_size_test.cc
   chain_glue_test.cc
   render_limiter_test.cc
   render_mix_test.cc
@@ -42,6 +43,7 @@ add_executable(native_tests
   "${ROOT}/common/cpp/src/flutter_frame_fit.cc"
   "${ROOT}/common/cpp/src/flutter_frame_rate_gate.cc"
   "${ROOT}/common/cpp/src/flutter_app_canvas.cc"
+  "${ROOT}/common/cpp/src/flutter_app_output_size.cc"
   "${ROOT}/common/cpp/src/application_source_id.cc"
   "${ROOT}/common/cpp/src/flutter_render_limiter.cc"
   "${ROOT}/common/cpp/src/flutter_render_gains.cc"
@@ -84,6 +86,7 @@ add_executable(thread_tests
   main.cc
   "${ROOT}/common/cpp/src/flutter_app_share.cc"
   "${ROOT}/common/cpp/src/flutter_app_canvas.cc"
+  "${ROOT}/common/cpp/src/flutter_app_output_size.cc"
   "${ROOT}/common/cpp/src/flutter_frame_fit.cc"
   "${ROOT}/common/cpp/src/flutter_frame_rate_gate.cc"
 )

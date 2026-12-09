@@ -13,6 +13,7 @@
 
 #include "application_windows.h"
 #include "flutter_app_canvas.h"
+#include "flutter_app_output_size.h"
 #include "flutter_frame_fit.h"
 #include "rtc_desktop_capturer.h"
 #include "rtc_peerconnection_factory.h"
@@ -75,6 +76,8 @@ class AppShare {
 
   AppShareHost host_;
   FrameFitter fitter_;
+  // Compose thread only, as is canvas_.
+  AppOutputSize output_size_;
   const double fps_;
   scoped_refptr<RTCPeerConnectionFactory> factory_;
   scoped_refptr<RTCVideoSource> output_source_;

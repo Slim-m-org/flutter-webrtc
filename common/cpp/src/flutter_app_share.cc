@@ -42,7 +42,10 @@ struct AppShare::Feed : public RTCVideoRenderer<scoped_refptr<RTCVideoFrame>> {
 };
 
 AppShare::AppShare(AppShareHost host, FrameSize size_limit, double fps)
-    : host_(std::move(host)), fitter_(size_limit), fps_(fps) {}
+    : host_(std::move(host)),
+      fitter_(size_limit),
+      output_size_(size_limit),
+      fps_(fps) {}
 
 AppShare::~AppShare() {
   Stop();
@@ -242,7 +245,9 @@ void AppShare::Compose() {
   const I420View view{canvas.width,         canvas.height, canvas.y.data(),
                       canvas.stride_y(),    canvas.u.data(), canvas.stride_uv(),
                       canvas.v.data(),      canvas.stride_uv()};
-  const ScaledI420* scaled = fitter_.Fit(view);
+  const FrameSize size = output_size_.Next({canvas.width, canvas.height},
+                                           std::chrono::steady_clock::now());
+  const ScaledI420* scaled = fitter_.FitInto(view, size);
   const ScaledI420& out = scaled ? *scaled : canvas;
   output_source_->OnCapturedFrame(RTCVideoFrame::Create(
       out.width, out.height, out.y.data(), out.stride_y(), out.u.data(),

@@ -1,6 +1,9 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <string>
 #include <thread>
@@ -16,11 +19,30 @@ scoped_refptr<RTCMediaConstraints> RTCMediaConstraints::Create() {
   return std::make_shared<RTCMediaConstraints>();
 }
 
-// No case composes a frame, so none is ever made.
-scoped_refptr<RTCVideoFrame> RTCVideoFrame::Create(int, int, const uint8_t*,
+// A frame that has a size and flat planes, which is all the share reads.
+class SizedFrame : public RTCVideoFrame {
+ public:
+  SizedFrame(int w, int h)
+      : w_(w), h_(h), y_(static_cast<size_t>(w) * h, 100),
+        c_(static_cast<size_t>((w + 1) / 2) * ((h + 1) / 2), 128) {}
+  int width() const override { return w_; }
+  int height() const override { return h_; }
+  const uint8_t* DataY() const override { return y_.data(); }
+  const uint8_t* DataU() const override { return c_.data(); }
+  const uint8_t* DataV() const override { return c_.data(); }
+  int StrideY() const override { return w_; }
+  int StrideU() const override { return (w_ + 1) / 2; }
+  int StrideV() const override { return (w_ + 1) / 2; }
+
+ private:
+  int w_, h_;
+  std::vector<uint8_t> y_, c_;
+};
+
+scoped_refptr<RTCVideoFrame> RTCVideoFrame::Create(int w, int h, const uint8_t*,
                                                    int, const uint8_t*, int,
                                                    const uint8_t*, int) {
-  return nullptr;
+  return std::make_shared<SizedFrame>(w, h);
 }
 
 }  // namespace libwebrtc
@@ -35,6 +57,7 @@ using libwebrtc::RTCDesktopCapturer;
 using libwebrtc::RTCMediaConstraints;
 using libwebrtc::RTCPeerConnectionFactory;
 using libwebrtc::RTCVideoFrame;
+using libwebrtc::SizedFrame;
 using libwebrtc::RTCVideoRenderer;
 using libwebrtc::RTCVideoSource;
 using libwebrtc::RTCVideoTrack;
@@ -46,17 +69,43 @@ class FakeCapturer : public RTCDesktopCapturer {
   void Stop() override {}
 };
 
+using Renderer = RTCVideoRenderer<scoped_refptr<RTCVideoFrame>>;
+
+// Records the size of every frame the share sends.
 class FakeSource : public RTCVideoSource {
  public:
-  void OnCapturedFrame(scoped_refptr<RTCVideoFrame>) override {}
+  void OnCapturedFrame(scoped_refptr<RTCVideoFrame> frame) override {
+    std::lock_guard<std::mutex> lock(mutex);
+    sizes.push_back(FrameSize{frame->width(), frame->height()});
+  }
+
+  std::vector<FrameSize> Sizes() {
+    std::lock_guard<std::mutex> lock(mutex);
+    return sizes;
+  }
+
+  std::mutex mutex;
+  std::vector<FrameSize> sizes;
 };
 
+// Keeps the renderer, so a case can hand the share a window's frame.
 class FakeTrack : public RTCVideoTrack {
  public:
-  void AddRenderer(
-      RTCVideoRenderer<scoped_refptr<RTCVideoFrame>>*) override {}
-  void RemoveRenderer(
-      RTCVideoRenderer<scoped_refptr<RTCVideoFrame>>*) override {}
+  void AddRenderer(Renderer* r) override {
+    std::lock_guard<std::mutex> lock(mutex);
+    renderer = r;
+  }
+  void RemoveRenderer(Renderer*) override {
+    std::lock_guard<std::mutex> lock(mutex);
+    renderer = nullptr;
+  }
+  void Feed(int w, int h) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (renderer) renderer->OnFrame(std::make_shared<SizedFrame>(w, h));
+  }
+
+  std::mutex mutex;
+  Renderer* renderer = nullptr;
 };
 
 class FakeFactory : public RTCPeerConnectionFactory {
@@ -64,7 +113,8 @@ class FakeFactory : public RTCPeerConnectionFactory {
   scoped_refptr<RTCVideoSource> CreateCustomVideoSource(
       libwebrtc::string,
       scoped_refptr<RTCMediaConstraints>) override {
-    return std::make_shared<FakeSource>();
+    output = std::make_shared<FakeSource>();
+    return output;
   }
   scoped_refptr<RTCVideoSource> CreateDesktopSource(
       scoped_refptr<RTCDesktopCapturer>,
@@ -73,18 +123,66 @@ class FakeFactory : public RTCPeerConnectionFactory {
     return std::make_shared<FakeSource>();
   }
   scoped_refptr<RTCVideoTrack> CreateVideoTrack(
-      scoped_refptr<RTCVideoSource>,
+      scoped_refptr<RTCVideoSource> source,
       const libwebrtc::string) override {
-    return std::make_shared<FakeTrack>();
+    if (source == output) return std::make_shared<FakeTrack>();
+    auto track = std::make_shared<FakeTrack>();
+    std::lock_guard<std::mutex> lock(mutex);
+    window_tracks.push_back(track);
+    return track;
   }
+
+  // The track of the n-th window source created, once it exists.
+  std::shared_ptr<FakeTrack> WindowTrack(size_t n) {
+    std::lock_guard<std::mutex> lock(mutex);
+    return n < window_tracks.size() ? window_tracks[n] : nullptr;
+  }
+
+  std::shared_ptr<FakeSource> output;
+  std::mutex mutex;
+  std::vector<std::shared_ptr<FakeTrack>> window_tracks;
 };
 
-ApplicationWindow Window(const std::string& id) {
+ApplicationWindow Window(const std::string& id, int x = 0, int y = 0) {
   ApplicationWindow window;
   window.id = id;
+  window.x = x;
+  window.y = y;
   window.width = 200;
   window.height = 100;
   return window;
+}
+
+AppShareHost HostListing(std::function<std::vector<ApplicationWindow>()> list,
+                         std::atomic<int>* opens, std::atomic<int>* closes) {
+  AppShareHost host;
+  host.list_windows = std::move(list);
+  host.open_window = [opens](const std::string&) {
+    ++*opens;
+    return scoped_refptr<RTCDesktopCapturer>(std::make_shared<FakeCapturer>());
+  };
+  host.close_window = [closes](scoped_refptr<RTCDesktopCapturer>) {
+    ++*closes;
+  };
+  host.on_lost = [] {};
+  return host;
+}
+
+void Sleep(int ms) {
+  std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+}
+
+// Waits for the share to have opened `n` windows, then feeds each 200x100.
+void FeedAll(FakeFactory& factory, size_t n, int w = 200, int h = 100) {
+  for (int tries = 0; tries < 100; ++tries) {
+    bool all = true;
+    for (size_t i = 0; i < n; ++i) all = all && factory.WindowTrack(i);
+    if (all) break;
+    Sleep(20);
+  }
+  for (size_t i = 0; i < n; ++i) {
+    if (auto t = factory.WindowTrack(i)) t->Feed(w, h);
+  }
 }
 
 // An application with one window that opens and one that never does, as an
@@ -157,6 +255,58 @@ TEST(AppShare_KeepsPollingAfterTheWindowListThrows) {
   std::this_thread::sleep_for(std::chrono::milliseconds(600));
   share.Stop();
   CHECK(opens == 1);
+}
+
+// A window dragged across the desktop stretches the canvas on every poll, and
+// every new output size restarts the encoder, which viewers see as a blink.
+TEST(AppShare_KeepsTheOutputSizeWhileAWindowIsDragged) {
+  std::atomic<int> lists{0}, opens{0}, closes{0};
+  AppShare share(
+      HostListing(
+          [&lists] {
+            const int tick = lists++;
+            return std::vector<ApplicationWindow>{
+                Window("main", 0, 0), Window("moving", 300 + tick * 40, 0)};
+          },
+          &opens, &closes),
+      FrameSize{}, 30);
+  auto factory = std::make_shared<FakeFactory>();
+  share.Start(factory, "track");
+  FeedAll(*factory, 2);
+  Sleep(1600);
+  share.Stop();
+  const std::vector<FrameSize> sizes = factory->output->Sizes();
+  CHECK(sizes.size() > 10);
+  for (const FrameSize& size : sizes) {
+    CHECK(size == sizes.front());
+  }
+}
+
+TEST(AppShare_FollowsTheNewSizeOnceTheWindowsStopMoving) {
+  std::atomic<int> lists{0}, opens{0}, closes{0};
+  AppShare share(
+      HostListing(
+          [&lists] {
+            const int tick = lists++;
+            const int x = 300 + (std::min)(tick, 5) * 40;
+            return std::vector<ApplicationWindow>{Window("main", 0, 0),
+                                                  Window("moving", x, 0)};
+          },
+          &opens, &closes),
+      FrameSize{}, 30);
+  auto factory = std::make_shared<FakeFactory>();
+  share.Start(factory, "track");
+  FeedAll(*factory, 2);
+  Sleep(2600);
+  share.Stop();
+  std::vector<FrameSize> distinct;
+  for (const FrameSize& size : factory->output->Sizes()) {
+    if (distinct.empty() || !(distinct.back() == size)) {
+      distinct.push_back(size);
+    }
+  }
+  CHECK(distinct.size() == 2);
+  if (distinct.size() == 2) CHECK(distinct.back().width == 700);
 }
 
 }  // namespace
