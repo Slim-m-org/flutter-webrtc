@@ -21,12 +21,21 @@ constexpr auto kLostAfter = std::chrono::seconds(3);
 // Opening a window rebuilds the whole window list, so one that cannot be
 // captured, such as an untitled popup, is not tried again on every poll.
 constexpr auto kRetryOpenAfter = std::chrono::seconds(2);
+// A minimised or hidden window can report a placeholder frame of a pixel.
+constexpr int kMinFrameSide = 16;
+// A window missing from this many polls in a row is closed, so a cloaked one
+// is not closed and reopened.
+constexpr int kClosedAfterMisses = 2;
 
 }  // namespace
 
 // One window: its capturer, the track that reads it, and its latest frame.
 struct AppShare::Feed : public RTCVideoRenderer<scoped_refptr<RTCVideoFrame>> {
   void OnFrame(scoped_refptr<RTCVideoFrame> frame) override {
+    if (!frame.get() || frame->width() < kMinFrameSide ||
+        frame->height() < kMinFrameSide) {
+      return;
+    }
     std::lock_guard<std::mutex> lock(frame_mutex);
     latest = frame;
   }
@@ -139,8 +148,17 @@ void AppShare::Reconcile(const std::vector<ApplicationWindow>& windows) {
         feed->second->minimized = it->minimized;
       }
     }
-    for (const auto& [id, feed] : gone) {
-      feeds_.erase(id);
+    for (auto it = gone.begin(); it != gone.end();) {
+      if (++missed_polls_[it->first] < kClosedAfterMisses) {
+        it = gone.erase(it);
+        continue;
+      }
+      missed_polls_.erase(it->first);
+      feeds_.erase(it->first);
+      ++it;
+    }
+    for (const ApplicationWindow& window : windows) {
+      missed_polls_.erase(window.id);
     }
   }
   for (auto& [id, feed] : gone) {

@@ -309,4 +309,67 @@ TEST(AppShare_FollowsTheNewSizeOnceTheWindowsStopMoving) {
   if (distinct.size() == 2) CHECK(distinct.back().width == 700);
 }
 
+// A minimised window can report a one pixel frame.
+TEST(AppShare_IgnoresAFrameTooSmallToBeAWindow) {
+  std::atomic<int> opens{0}, closes{0};
+  auto list = [] { return std::vector<ApplicationWindow>{Window("main")}; };
+  AppShare share(HostListing(list, &opens, &closes), FrameSize{}, 30);
+  auto factory = std::make_shared<FakeFactory>();
+  share.Start(factory, "track");
+  FeedAll(*factory, 1, 1, 1);
+  Sleep(300);
+  CHECK(factory->output->Sizes().empty());
+  FeedAll(*factory, 1);
+  Sleep(200);
+  FeedAll(*factory, 1, 1, 1);
+  Sleep(300);
+  share.Stop();
+  const std::vector<FrameSize> sizes = factory->output->Sizes();
+  CHECK(!sizes.empty());
+  for (const FrameSize& size : sizes) {
+    CHECK(size == (FrameSize{200, 100}));
+  }
+}
+
+TEST(AppShare_DoesNotCloseAWindowThatIsMissingFromOnePoll) {
+  std::atomic<int> lists{0}, opens{0}, closes{0};
+  AppShare share(HostListing(
+                     [&lists] {
+                       const int poll = lists++;
+                       if (poll == 1) {
+                         return std::vector<ApplicationWindow>{Window("other")};
+                       }
+                       return std::vector<ApplicationWindow>{Window("main"),
+                                                             Window("other")};
+                     },
+                     &opens, &closes),
+                 FrameSize{}, 30);
+  share.Start(std::make_shared<FakeFactory>(), "track");
+  Sleep(700);
+  const int closed = closes;
+  share.Stop();
+  CHECK(lists > 4);
+  CHECK(closed == 0);
+  CHECK(opens == 2);
+}
+
+TEST(AppShare_ClosesAWindowThatStaysMissing) {
+  std::atomic<int> lists{0}, opens{0}, closes{0};
+  AppShare share(HostListing(
+                     [&lists] {
+                       if (lists++ == 0) {
+                         return std::vector<ApplicationWindow>{
+                             Window("main"), Window("other")};
+                       }
+                       return std::vector<ApplicationWindow>{Window("other")};
+                     },
+                     &opens, &closes),
+                 FrameSize{}, 30);
+  share.Start(std::make_shared<FakeFactory>(), "track");
+  Sleep(700);
+  const int closed = closes;
+  share.Stop();
+  CHECK(closed == 1);
+}
+
 }  // namespace

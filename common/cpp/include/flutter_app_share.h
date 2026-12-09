@@ -90,6 +90,10 @@ class AppShare {
   // The windows that could not be opened, with when that was. Poll thread only.
   std::map<std::string, std::chrono::steady_clock::time_point> unopened_;
 
+  // For each listed-then-missing window, how many polls in a row it was absent.
+  // Poll thread only.
+  std::map<std::string, int> missed_polls_;
+
   AppCanvas canvas_;
   std::atomic<bool> stopping_{false};
   std::thread poll_thread_;
