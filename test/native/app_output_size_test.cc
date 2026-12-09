@@ -5,6 +5,8 @@ namespace {
 
 using flutter_webrtc_plugin::AppOutputSize;
 using flutter_webrtc_plugin::FrameSize;
+using flutter_webrtc_plugin::kAppOutputMinHeight;
+using flutter_webrtc_plugin::kAppOutputMinWidth;
 using flutter_webrtc_plugin::kAppOutputSettle;
 using Clock = AppOutputSize::Clock;
 
@@ -61,13 +63,18 @@ TEST(AppOutputSize_ACanvasThatReturnsToTheOutputSizeCancelsTheChange) {
   CHECK(size.Next({900, 600}, At(2100)) == (FrameSize{900, 600}));
 }
 
-TEST(AppOutputSize_SidesAreEvenAndAtLeastSixteen) {
+TEST(AppOutputSize_SidesAreEvenAndNeverBelowTheMinimum) {
   AppOutputSize size({0, 0});
   CHECK(size.Next({801, 601}, At(0)) == (FrameSize{800, 600}));
   AppOutputSize tiny({0, 0});
-  CHECK(tiny.Next({2, 4}, At(0)) == (FrameSize{16, 16}));
-  AppOutputSize odd({0, 0});
-  CHECK(odd.Next({17, 31}, At(0)) == (FrameSize{16, 30}));
+  CHECK(tiny.Next({2, 4}, At(0)) ==
+        (FrameSize{kAppOutputMinWidth, kAppOutputMinHeight}));
+  AppOutputSize popup({0, 0});
+  CHECK(popup.Next({121, 31}, At(0)) ==
+        (FrameSize{kAppOutputMinWidth, kAppOutputMinHeight}));
+  AppOutputSize narrow({0, 0});
+  CHECK(narrow.Next({200, 901}, At(0)) ==
+        (FrameSize{kAppOutputMinWidth, 900}));
 }
 
 TEST(AppOutputSize_TheLimitStillApplies) {

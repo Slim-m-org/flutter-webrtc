@@ -6,15 +6,16 @@ namespace flutter_webrtc_plugin {
 
 namespace {
 
-int EvenAtLeastMin(int side) {
-  return (std::max)(kAppOutputMinSide, side & ~1);
+int EvenAtLeast(int minimum, int side) {
+  return (std::max)(minimum, side & ~1);
 }
 
 }  // namespace
 
 FrameSize AppOutputSize::Next(FrameSize canvas, Clock::time_point now) {
   FrameSize target = FitWithin(canvas, limit_);
-  target = {EvenAtLeastMin(target.width), EvenAtLeastMin(target.height)};
+  target = {EvenAtLeast(kAppOutputMinWidth, target.width),
+            EvenAtLeast(kAppOutputMinHeight, target.height)};
   if (current_.width == 0) {
     current_ = target;
     pending_ = target;

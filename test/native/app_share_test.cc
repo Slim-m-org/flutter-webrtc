@@ -326,8 +326,10 @@ TEST(AppShare_IgnoresAFrameTooSmallToBeAWindow) {
   share.Stop();
   const std::vector<FrameSize> sizes = factory->output->Sizes();
   CHECK(!sizes.empty());
+  // The 200x100 window, drawn into the smallest output the share sends.
   for (const FrameSize& size : sizes) {
-    CHECK(size == (FrameSize{200, 100}));
+    CHECK(size == (FrameSize{flutter_webrtc_plugin::kAppOutputMinWidth,
+                             flutter_webrtc_plugin::kAppOutputMinHeight}));
   }
 }
 

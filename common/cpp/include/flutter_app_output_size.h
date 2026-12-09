@@ -10,8 +10,11 @@ namespace flutter_webrtc_plugin {
 // How long the canvas must keep one size before the output follows it.
 constexpr std::chrono::milliseconds kAppOutputSettle(1000);
 
-// The smallest side of an output frame.
-constexpr int kAppOutputMinSide = 16;
+// The smallest output frame. A share whose only visible window is a popup
+// would otherwise hand the encoder a frame of a few pixels, and its half size
+// simulcast layer falls below what hardware H.264 encoders accept.
+constexpr int kAppOutputMinWidth = 320;
+constexpr int kAppOutputMinHeight = 180;
 
 // Picks the size of the frames an application share sends. The canvas changes
 // size whenever a window moves, resizes, opens or closes, and every new size
@@ -25,7 +28,7 @@ class AppOutputSize {
 
   // The size to send a canvas of `canvas` at, at time `now`. The first canvas
   // is adopted at once, a later one once it has stayed the same for the settle
-  // period. Sides are even, at least kAppOutputMinSide, and within the limit.
+  // period. Sides are even, at least the minimum, and within the limit.
   FrameSize Next(FrameSize canvas, Clock::time_point now);
 
   // The size last returned, or zero before the first call.

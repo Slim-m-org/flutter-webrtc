@@ -26,6 +26,9 @@ constexpr int kMinFrameSide = 16;
 // A window missing from this many polls in a row is closed, so a cloaked one
 // is not closed and reopened.
 constexpr int kClosedAfterMisses = 2;
+// A late compose is not followed at once by the next one: two frames in one
+// millisecond carry the same timestamp and the encoder drops the second.
+constexpr auto kMinComposeGap = std::chrono::milliseconds(2);
 
 }  // namespace
 
@@ -221,8 +224,8 @@ void AppShare::ComposeLoop() {
     }
     next += interval;
     const auto now = std::chrono::steady_clock::now();
-    if (next < now) {
-      next = now;
+    if (next < now + kMinComposeGap) {
+      next = now + kMinComposeGap;
     }
     std::this_thread::sleep_until(next);
   }
