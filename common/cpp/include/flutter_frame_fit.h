@@ -81,6 +81,12 @@ class FrameFitter {
   // travel on untouched. The pointer stays valid until the next call.
   const ScaledI420* Fit(const I420View& in);
 
+  // Returns a frame of exactly `size` holding `in` at its own size, or scaled
+  // down to fit, centred on black bars. Returns nullptr when `in` already is
+  // `size`. `size` must be even and positive; the limit does not apply. The
+  // pointer stays valid until the next call to Fit or FitInto.
+  const ScaledI420* FitInto(const I420View& in, FrameSize size);
+
  private:
   struct PlaneTaps {
     AxisTaps cols;

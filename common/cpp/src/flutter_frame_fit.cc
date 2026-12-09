@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace flutter_webrtc_plugin {
 
@@ -58,6 +59,19 @@ int SideOf(const flutter::EncodableMap& video, const char* key) {
     }
   }
   return 0;
+}
+
+// Black in the limited range I420 uses, as the app canvas paints it.
+constexpr uint8_t kBlackY = 16;
+constexpr uint8_t kNeutralChroma = 128;
+
+void CopyPlane(const uint8_t* src, int src_stride, int width, int height,
+               uint8_t* dst, int dst_stride) {
+  for (int row = 0; row < height; ++row) {
+    std::memcpy(dst + static_cast<size_t>(row) * dst_stride,
+                src + static_cast<size_t>(row) * src_stride,
+                static_cast<size_t>(width));
+  }
 }
 
 int EvenAtLeastTwo(int v) { return std::max(2, v & ~1); }
@@ -228,6 +242,47 @@ const ScaledI420* FrameFitter::Fit(const I420View& in) {
   ScalePlane(in.y, in.stride_y, luma_, out_.y.data(), out_.stride_y());
   ScalePlane(in.u, in.stride_u, chroma_, out_.u.data(), chroma_w);
   ScalePlane(in.v, in.stride_v, chroma_, out_.v.data(), chroma_w);
+  return &out_;
+}
+
+const ScaledI420* FrameFitter::FitInto(const I420View& in, FrameSize size) {
+  if (in.width <= 0 || in.height <= 0 || size.width <= 0 || size.height <= 0)
+    return nullptr;
+  if (in.width == size.width && in.height == size.height)
+    return nullptr;
+
+  const FrameSize inner = FitWithin({in.width, in.height}, size);
+  // An even offset keeps the chroma samples of the picture on whole samples.
+  const int off_x = ((size.width - inner.width) / 2) & ~1;
+  const int off_y = ((size.height - inner.height) / 2) & ~1;
+  out_.width = size.width;
+  out_.height = size.height;
+  const int chroma_w = out_.stride_uv();
+  const int chroma_h = (size.height + 1) / 2;
+  out_.y.assign(static_cast<size_t>(size.width) * size.height, kBlackY);
+  out_.u.assign(static_cast<size_t>(chroma_w) * chroma_h, kNeutralChroma);
+  out_.v.assign(out_.u.size(), kNeutralChroma);
+
+  const int in_chroma_w = (in.width + 1) / 2;
+  const int in_chroma_h = (in.height + 1) / 2;
+  uint8_t* dst_y =
+      out_.y.data() + static_cast<size_t>(off_y) * size.width + off_x;
+  const size_t dst_c = static_cast<size_t>(off_y / 2) * chroma_w + off_x / 2;
+  if (inner.width == in.width && inner.height == in.height) {
+    CopyPlane(in.y, in.stride_y, in.width, in.height, dst_y, out_.stride_y());
+    CopyPlane(in.u, in.stride_u, in_chroma_w, in_chroma_h,
+              out_.u.data() + dst_c, chroma_w);
+    CopyPlane(in.v, in.stride_v, in_chroma_w, in_chroma_h,
+              out_.v.data() + dst_c, chroma_w);
+    return &out_;
+  }
+  luma_.cols.Prepare(in.width, inner.width);
+  luma_.rows.Prepare(in.height, inner.height);
+  chroma_.cols.Prepare(in_chroma_w, (inner.width + 1) / 2);
+  chroma_.rows.Prepare(in_chroma_h, (inner.height + 1) / 2);
+  ScalePlane(in.y, in.stride_y, luma_, dst_y, out_.stride_y());
+  ScalePlane(in.u, in.stride_u, chroma_, out_.u.data() + dst_c, chroma_w);
+  ScalePlane(in.v, in.stride_v, chroma_, out_.v.data() + dst_c, chroma_w);
   return &out_;
 }
 
