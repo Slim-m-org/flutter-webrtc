@@ -1,6 +1,7 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <new>
 #include <string>
 #include <thread>
 #include <vector>
@@ -132,6 +133,30 @@ TEST(AppShare_TriesAWindowThatWouldNotOpenAgainLater) {
   std::this_thread::sleep_for(std::chrono::milliseconds(2600));
   share.Stop();
   CHECK(host.popup_opens == 2);
+}
+
+// An exception that leaves the poll thread would end the whole process.
+TEST(AppShare_KeepsPollingAfterTheWindowListThrows) {
+  std::atomic<int> lists{0};
+  std::atomic<int> opens{0};
+  AppShareHost host;
+  host.list_windows = [&lists] {
+    if (lists++ < 2) {
+      throw std::bad_alloc();
+    }
+    return std::vector<ApplicationWindow>{Window("main")};
+  };
+  host.open_window = [&opens](const std::string&) {
+    ++opens;
+    return scoped_refptr<RTCDesktopCapturer>(std::make_shared<FakeCapturer>());
+  };
+  host.close_window = [](scoped_refptr<RTCDesktopCapturer>) {};
+  host.on_lost = [] {};
+  AppShare share(std::move(host), FrameSize{}, 30);
+  share.Start(std::make_shared<FakeFactory>(), "track");
+  std::this_thread::sleep_for(std::chrono::milliseconds(600));
+  share.Stop();
+  CHECK(opens == 1);
 }
 
 }  // namespace

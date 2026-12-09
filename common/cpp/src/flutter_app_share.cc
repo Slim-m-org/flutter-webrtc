@@ -91,19 +91,23 @@ void AppShare::PollLoop() {
   auto empty_since = std::chrono::steady_clock::time_point{};
   bool reported = false;
   while (!stopping_) {
-    const std::vector<ApplicationWindow> windows = host_.list_windows();
-    if (windows.empty()) {
-      const auto now = std::chrono::steady_clock::now();
-      if (empty_since == std::chrono::steady_clock::time_point{}) {
-        empty_since = now;
+    // An exception that leaves a thread body ends the whole process.
+    try {
+      const std::vector<ApplicationWindow> windows = host_.list_windows();
+      if (windows.empty()) {
+        const auto now = std::chrono::steady_clock::now();
+        if (empty_since == std::chrono::steady_clock::time_point{}) {
+          empty_since = now;
+        }
+        if (!reported && now - empty_since >= kLostAfter) {
+          reported = true;
+          host_.on_lost();
+        }
+      } else {
+        empty_since = {};
+        Reconcile(windows);
       }
-      if (!reported && now - empty_since >= kLostAfter) {
-        reported = true;
-        host_.on_lost();
-      }
-    } else {
-      empty_since = {};
-      Reconcile(windows);
+    } catch (...) {
     }
     for (auto waited = std::chrono::milliseconds(0);
          waited < kPollInterval && !stopping_;
@@ -168,8 +172,15 @@ void AppShare::Reconcile(const std::vector<ApplicationWindow>& windows) {
     feed->source = factory_->CreateDesktopSource(
         capturer, ("app_window_" + window.id).c_str(),
         RTCMediaConstraints::Create());
-    feed->track = factory_->CreateVideoTrack(
-        feed->source, ("app-window-" + window.id).c_str());
+    if (feed->source.get()) {
+      feed->track = factory_->CreateVideoTrack(
+          feed->source, ("app-window-" + window.id).c_str());
+    }
+    if (!feed->track.get()) {
+      unopened_[window.id] = now;
+      host_.close_window(std::move(feed->capturer));
+      continue;
+    }
     feed->track->AddRenderer(feed.get());
     capturer->Start(CapturerRate(fps_));
     std::lock_guard<std::mutex> lock(mutex_);
@@ -182,7 +193,11 @@ void AppShare::ComposeLoop() {
       static_cast<int64_t>(1e6 / (std::max)(fps_, 1.0)));
   auto next = std::chrono::steady_clock::now();
   while (!stopping_) {
-    Compose();
+    // An exception that leaves a thread body ends the whole process.
+    try {
+      Compose();
+    } catch (...) {
+    }
     next += interval;
     const auto now = std::chrono::steady_clock::now();
     if (next < now) {
