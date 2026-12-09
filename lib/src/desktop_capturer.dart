@@ -1,16 +1,19 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-enum SourceType { Screen, Window }
+/// An application is every window of one program, on the platforms that can share one.
+enum SourceType { Screen, Window, Application }
 
 final desktopSourceTypeToString = <SourceType, String>{
   SourceType.Screen: 'screen',
   SourceType.Window: 'window',
+  SourceType.Application: 'application',
 };
 
 final tringToDesktopSourceType = <String, SourceType>{
   'screen': SourceType.Screen,
   'window': SourceType.Window,
+  'application': SourceType.Application,
 };
 
 class ThumbnailSize {

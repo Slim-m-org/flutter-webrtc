@@ -43,9 +43,14 @@ add_library(${PLUGIN_NAME} SHARED
   "../common/cpp/src/flutter_share_frame_limit.cc"
   "../common/cpp/src/flutter_frame_rate_gate.cc"
   "../common/cpp/src/flutter_frame_fit.cc"
+  "../common/cpp/src/flutter_app_canvas.cc"
+  "../common/cpp/src/flutter_app_output_size.cc"
+  "../common/cpp/src/flutter_app_share.cc"
+  "../common/cpp/src/application_source_id.cc"
   "../common/cpp/src/flutter_webrtc.cc"
   "../common/cpp/src/flutter_webrtc_base.cc"
   "application_loopback_capturer.cc"
+  "application_windows.cc"
   "audio_ducking_opt_out.cc"
   "default_audio_endpoint.cc"
   "loopback_capturer_factory.cc"
@@ -76,6 +81,7 @@ target_link_libraries(${PLUGIN_NAME} PRIVATE
   slimm_rnnoise
   "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/libwebrtc/lib/libwebrtc.dll.lib"
   avrt.lib
+  dwmapi.lib
   ksuser.lib
   mmdevapi.lib
   ole32.lib

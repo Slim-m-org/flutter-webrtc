@@ -1110,7 +1110,8 @@ static void CollectStats(scoped_refptr<RTCPeerConnection> pc,
     bool found = false;
     auto receivers = pc->receivers();
     for (auto receiver : receivers.std_vector()) {
-      if (receiver->track() && receiver->track()->id().c_string() == track_id) {
+      auto receiver_track = receiver->track();
+      if (receiver_track && receiver_track->id().c_string() == track_id) {
         found = true;
         pc->GetStats(
             receiver,
@@ -1131,7 +1132,9 @@ static void CollectStats(scoped_refptr<RTCPeerConnection> pc,
     }
     auto senders = pc->senders();
     for (auto sender : senders.std_vector()) {
-      if (sender->track() && sender->track()->id().c_string() == track_id) {
+      // One read: a share stopping on another thread clears the sender's track between two calls.
+      auto sender_track = sender->track();
+      if (sender_track && sender_track->id().c_string() == track_id) {
         found = true;
         pc->GetStats(
             sender,

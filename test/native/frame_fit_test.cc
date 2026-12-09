@@ -116,6 +116,58 @@ TEST(ShareFit_OddSourceDimensionsScaleWithoutOverrun) {
   CHECK(out->y[0] == 40);
 }
 
+TEST(ShareFitInto_AFrameThatIsSmallerIsCentredOnBlackAtItsOwnSize) {
+  Frame in(100, 60, 40, 200);
+  FrameFitter fitter({0, 0});
+  const ScaledI420* out = fitter.FitInto(in.View(), {200, 120});
+  CHECK(out != nullptr);
+  if (!out) return;
+  CHECK(out->width == 200 && out->height == 120);
+  CHECK(out->y.size() == 200u * 120u);
+  CHECK(out->u.size() == 100u * 60u);
+  // The picture sits at (50, 30) and is not scaled up.
+  CHECK(out->y[29 * 200 + 50] == 16);
+  CHECK(out->y[30 * 200 + 49] == 16);
+  CHECK(out->y[30 * 200 + 50] == 40);
+  CHECK(out->y[30 * 200 + 149] == 200);
+  CHECK(out->y[30 * 200 + 150] == 16);
+  CHECK(out->y[89 * 200 + 50] == 40);
+  CHECK(out->y[90 * 200 + 50] == 16);
+  CHECK(out->u[0] == 128 && out->v[0] == 128);
+  CHECK(out->u[15 * 100 + 25] == 100 && out->v[15 * 100 + 25] == 150);
+  CHECK(out->u[14 * 100 + 25] == 128);
+}
+
+TEST(ShareFitInto_AFrameThatIsBiggerScalesDownAndKeepsItsAspectRatio) {
+  Frame in(400, 200, 40, 200);
+  FrameFitter fitter({0, 0});
+  const ScaledI420* out = fitter.FitInto(in.View(), {200, 200});
+  CHECK(out != nullptr);
+  if (!out) return;
+  CHECK(out->width == 200 && out->height == 200);
+  CHECK(out->y[49 * 200 + 100] == 16);
+  CHECK(out->y[50 * 200 + 0] == 40);
+  CHECK(out->y[50 * 200 + 199] == 200);
+  CHECK(out->y[149 * 200 + 0] == 40);
+  CHECK(out->y[150 * 200 + 0] == 16);
+}
+
+TEST(ShareFitInto_AFrameOfThatSizeTravelsOn) {
+  Frame in(200, 120, 40, 200);
+  FrameFitter fitter({0, 0});
+  CHECK(fitter.FitInto(in.View(), {200, 120}) == nullptr);
+}
+
+TEST(ShareFitInto_TheLimitOfTheFitterDoesNotApply) {
+  Frame in(400, 200, 40, 200);
+  FrameFitter fitter({100, 100});
+  const ScaledI420* out = fitter.FitInto(in.View(), {400, 300});
+  CHECK(out != nullptr);
+  if (!out) return;
+  CHECK(out->width == 400 && out->height == 300);
+  CHECK(out->y[50 * 400 + 0] == 40);
+}
+
 TEST(ShareFit_TheOutputBufferIsReusedAcrossFrames) {
   Frame in(3840, 2160, 40, 200);
   FrameFitter fitter({1920, 1080});

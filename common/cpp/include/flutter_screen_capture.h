@@ -15,6 +15,8 @@
 
 #include "alive_guard.h"
 
+#include "application_windows.h"
+#include "flutter_app_share.h"
 #include "loopback_capturer.h"
 #include "loopback_session.h"
 #include "rtc_audio_source.h"
@@ -66,6 +68,9 @@ class FlutterScreenCapture : public MediaListObserver,
 
   void OnLoopbackError(const std::string& source_id);
 
+  // Tells Dart the application share `source_id` has no window left.
+  void OnApplicationLost(const std::string& source_id);
+
  private:
   class ObserverProxy;
 
@@ -80,10 +85,22 @@ class FlutterScreenCapture : public MediaListObserver,
   std::vector<scoped_refptr<MediaSource>> SourcesSnapshot();
   scoped_refptr<MediaSource> FindSource(const std::string& source_id);
 
+  // What an application share needs to capture one of its windows.
+  AppShareHost ApplicationShareHost(unsigned pid,
+                                    const std::string& source_id,
+                                    bool show_cursor);
+
   // Runs `task` on `worker_thread_`, in order with the other queued tasks.
   void PostToWorker(std::function<void()> task);
   void WorkerLoop();
   void StopWorker();
+
+  // Waits for `done` while answering the messages other threads send to this
+  // thread's windows, so a thread listing or capturing them is not stuck.
+  void WaitAnsweringSentMessages(const std::function<bool()>& done);
+
+  // Stops every application share still running, on the worker, and waits.
+  void StopApplicationShares();
 
   // Answers a method call on the platform thread. The Windows plugin hands
   // over results without a task runner, so a result must not be completed
@@ -126,6 +143,9 @@ class FlutterScreenCapture : public MediaListObserver,
   std::mutex build_mutex_;
   std::map<DesktopType, scoped_refptr<RTCDesktopMediaList>> medialist_;
 
+  // The applications the last listing found, as source ids and names.
+  std::vector<ApplicationInfo> applications_;
+
   // The last built source list. Held only briefly, never while enumerating,
   // so the platform thread can take it without waiting on the enumeration.
   std::mutex sources_mutex_;
@@ -138,6 +158,14 @@ class FlutterScreenCapture : public MediaListObserver,
   // platform thread is blocked on, it could deadlock.
   std::mutex capturers_mutex_;
   std::vector<scoped_refptr<RTCDesktopCapturer>> active_capturers_;
+
+  // The application shares started here. Their poll threads list windows
+  // through this object, so the destructor stops the ones still running. An
+  // application share is only ever stopped on the worker thread: stopping
+  // joins its poll thread, which may be building the window list, and that
+  // waits on the platform thread's windows.
+  std::mutex app_shares_mutex_;
+  std::vector<std::weak_ptr<AppShare>> app_shares_;
 
   // The system audio of the share in progress, empty without loopback support.
   // Keyed to its capturer, because a capturer's stop event can arrive after a

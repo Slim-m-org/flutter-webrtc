@@ -13,12 +13,12 @@ constexpr double kCapturerMaxRate = 60.0;
 
 }  // namespace
 
-uint32_t PacedCaptureRate(double fps) {
+uint32_t CapturerRate(double fps) {
   if (!(fps > 0.0)) {
     return static_cast<uint32_t>(kCapturerMaxRate);
   }
   return static_cast<uint32_t>(
-      std::clamp(std::ceil(fps * 2.0), 1.0, kCapturerMaxRate));
+      std::clamp(std::ceil(fps), 1.0, kCapturerMaxRate));
 }
 
 FrameRateGate::FrameRateGate(double max_fps)

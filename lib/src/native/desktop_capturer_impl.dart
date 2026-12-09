@@ -9,9 +9,11 @@ class DesktopCapturerSourceNative extends DesktopCapturerSource {
   DesktopCapturerSourceNative(
       this._id, this._name, this._thumbnailSize, this._type);
   factory DesktopCapturerSourceNative.fromMap(Map<dynamic, dynamic> map) {
-    var sourceType = (map['type'] as String) == 'window'
-        ? SourceType.Window
-        : SourceType.Screen;
+    var sourceType = switch (map['type'] as String) {
+      'window' => SourceType.Window,
+      'application' => SourceType.Application,
+      _ => SourceType.Screen,
+    };
     var source = DesktopCapturerSourceNative(map['id'], map['name'],
         ThumbnailSize.fromMap(map['thumbnailSize']), sourceType);
     if (map['thumbnail'] != null) {

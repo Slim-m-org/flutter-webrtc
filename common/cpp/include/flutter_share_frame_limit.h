@@ -16,9 +16,9 @@ namespace flutter_webrtc_plugin {
 // adaptation still works on top of it, because that source routes frames
 // through libwebrtc's video adapter like a camera does.
 //
-// The capturer runs faster than the share's rate (see PacedCaptureRate), so
-// the frames above that rate are dropped first, before they are scaled or
-// copied, and the extra captures cost only the capture itself.
+// The capturer truncates its interval to whole milliseconds and so runs a
+// little above the share's rate (see CapturerRate), so the frames above that
+// rate are dropped first, before they are scaled or copied.
 class ShareFrameLimiter
     : public RTCVideoRenderer<scoped_refptr<RTCVideoFrame>> {
  public:
