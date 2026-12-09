@@ -86,6 +86,31 @@ TEST(AppCanvas_AWindowLeftOfTheScreenStillCountsFromWhereItIs) {
   CHECK(LumaAt(canvas, 39, 79) == 120);
 }
 
+// A window parked at the far corner of the desktop must not make a canvas of gigabytes.
+TEST(AppCanvas_AWindowParkedFarOffTheDesktopIsLeftOut) {
+  Solid parked(100, 100, 30, 128, 128);
+  Solid front(200, 100, 200, 128, 128);
+  AppCanvas canvas;
+  CHECK(canvas.Compose({parked.At(-32000, -32000), front.At(0, 0)}));
+  CHECK(canvas.origin_x() == 0 && canvas.origin_y() == 0);
+  CHECK(canvas.canvas().width == 200 && canvas.canvas().height == 100);
+}
+
+TEST(AppCanvas_TheFrontWindowIsKeptWhenOnlyOneOfTwoFits) {
+  Solid back(100, 100, 30, 128, 128);
+  Solid front(100, 100, 200, 128, 128);
+  AppCanvas canvas;
+  CHECK(canvas.Compose({back.At(0, 0), front.At(20000, 0)}));
+  CHECK(canvas.origin_x() == 20000);
+  CHECK(canvas.canvas().width == 100);
+}
+
+TEST(AppCanvas_AWindowTooBigAloneLeavesNothingToPaint) {
+  Solid huge(20000, 4, 100, 128, 128);
+  AppCanvas canvas;
+  CHECK(!canvas.Compose({huge.At(0, 0)}));
+}
+
 TEST(AppSourceId_OnlyAnAppPrefixedNumberNamesAnApplication) {
   using flutter_webrtc_plugin::ApplicationPidFromSourceId;
   CHECK(ApplicationPidFromSourceId("app:4242") == 4242);

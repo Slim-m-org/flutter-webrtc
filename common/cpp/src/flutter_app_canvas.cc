@@ -1,6 +1,7 @@
 #include "flutter_app_canvas.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstring>
 
 namespace flutter_webrtc_plugin {
@@ -10,6 +11,11 @@ namespace {
 // Black in the limited range libwebrtc's I420 uses.
 constexpr uint8_t kBlackY = 16;
 constexpr uint8_t kNeutralChroma = 128;
+
+// A canvas bigger than this is not a screen: a window parked far off the
+// desktop would otherwise ask for gigabytes on every frame.
+constexpr int64_t kMaxCanvasSide = 16384;
+constexpr int64_t kMaxCanvasPixels = 40000000;
 
 // Chroma is half the size, so a layer starts on an even sample.
 int Even(int value) { return value & ~1; }
@@ -44,19 +50,33 @@ void Blit(const uint8_t* src,
 }  // namespace
 
 bool AppCanvas::Compose(const std::vector<AppWindowLayer>& layers) {
+  // The front window is kept first, then each one behind it that still fits.
+  std::vector<bool> kept(layers.size(), false);
   bool any = false;
   int left = 0, top = 0, right = 0, bottom = 0;
-  for (const AppWindowLayer& layer : layers) {
+  for (size_t i = layers.size(); i-- > 0;) {
+    const AppWindowLayer& layer = layers[i];
     if (layer.frame.width <= 0 || layer.frame.height <= 0 || !layer.frame.y) {
       continue;
     }
     const int x = Even(layer.x);
     const int y = Even(layer.y);
-    left = any ? (std::min)(left, x) : x;
-    top = any ? (std::min)(top, y) : y;
-    right = any ? (std::max)(right, x + layer.frame.width) : x + layer.frame.width;
-    bottom =
-        any ? (std::max)(bottom, y + layer.frame.height) : y + layer.frame.height;
+    const int new_left = any ? (std::min)(left, x) : x;
+    const int new_top = any ? (std::min)(top, y) : y;
+    const int new_right =
+        any ? (std::max)(right, x + layer.frame.width) : x + layer.frame.width;
+    const int new_bottom = any ? (std::max)(bottom, y + layer.frame.height)
+                               : y + layer.frame.height;
+    const int64_t w = static_cast<int64_t>(new_right) - new_left;
+    const int64_t h = static_cast<int64_t>(new_bottom) - new_top;
+    if (w > kMaxCanvasSide || h > kMaxCanvasSide || w * h > kMaxCanvasPixels) {
+      continue;
+    }
+    left = new_left;
+    top = new_top;
+    right = new_right;
+    bottom = new_bottom;
+    kept[i] = true;
     any = true;
   }
   if (!any) {
@@ -72,9 +92,10 @@ bool AppCanvas::Compose(const std::vector<AppWindowLayer>& layers) {
   canvas_.y.assign(static_cast<size_t>(width) * height, kBlackY);
   canvas_.u.assign(chroma, kNeutralChroma);
   canvas_.v.assign(chroma, kNeutralChroma);
-  for (const AppWindowLayer& layer : layers) {
+  for (size_t i = 0; i < layers.size(); ++i) {
+    const AppWindowLayer& layer = layers[i];
     const I420View& f = layer.frame;
-    if (f.width <= 0 || f.height <= 0 || !f.y) {
+    if (!kept[i]) {
       continue;
     }
     const int x = Even(layer.x) - left;
