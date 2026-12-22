@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -502,6 +503,124 @@ TEST(VideoRenderer_OthersOpenAndCloseWhileFramesArrive) {
   decoder.join();
   CHECK(missed == 0);
   CHECK(PumpUntil([&] { return released == kRounds * kPerRound; }));
+}
+
+// What a copy callback writes to, freed when its texture is released.
+struct Drawn {
+  uint64_t copies = 0;
+  uint64_t pixels = 0;
+};
+
+// A copy may start at any moment around the release, which has to wait for it
+// or turn it away.
+TEST(TextureRegistrar_CopiesRacingTheReleaseKeepOffFreedMemory) {
+  // The moments that matter are a few instructions wide, hence so many rounds.
+  constexpr int kRounds = 20000;
+  FakeEngine engine;
+  flutter::TextureRegistrarImpl textures(engine.registrar(), 0);
+  std::atomic<FlPixelBufferTexture*> current{nullptr};
+  std::atomic<bool> stop{false};
+  std::thread raster([&] {
+    std::minstd_rand random(1);
+    while (!stop) {
+      if (FlPixelBufferTexture* texture = current) {
+        const uint8_t* buffer = nullptr;
+        uint32_t width = kSide;
+        uint32_t height = kSide;
+        FL_PIXEL_BUFFER_TEXTURE_GET_CLASS(texture)->copy_pixels(
+            texture, &buffer, &width, &height, nullptr);
+      }
+      for (auto spins = random() % 3000; spins > 0; --spins) {
+        std::atomic_signal_fence(std::memory_order_seq_cst);
+      }
+    }
+  });
+
+  // Keeps every texture callable after the registrar is through with it.
+  std::vector<gpointer> kept;
+  int released = 0;
+  for (int round = 0; round < kRounds; ++round) {
+    auto* drawn = new Drawn;
+    auto* variant = new flutter::TextureVariant(flutter::PixelBufferTexture(
+        [drawn](size_t width,
+                size_t height) -> const FlutterDesktopPixelBuffer* {
+          ++drawn->copies;
+          drawn->pixels += width * height;
+          return nullptr;
+        }));
+    const int64_t id = textures.RegisterTexture(variant);
+    kept.push_back(g_object_ref(reinterpret_cast<gpointer>(id)));
+    current = static_cast<FlPixelBufferTexture*>(kept.back());
+    textures.UnregisterTexture(id, [&released, drawn, variant] {
+      delete drawn;
+      delete variant;
+      ++released;
+    });
+    if (!PumpUntil([&] { return released == round + 1; })) break;
+  }
+  stop = true;
+  raster.join();
+  CHECK(released == kRounds);
+  for (gpointer texture : kept) g_object_unref(texture);
+}
+
+void CountFinalized(gpointer count, GObject*) {
+  ++*static_cast<std::atomic<int>*>(count);
+}
+
+// The raster thread keeps drawing a watched view, and so releasing closed
+// textures, while the platform thread retires more of them.
+TEST(VideoRenderer_OthersAreFreedBesideAWatchedView) {
+  constexpr int kRounds = 60;
+  constexpr int kPerRound = 8;
+  std::atomic<int> finalized{0};
+  Plugin plugin(1);
+  const int64_t watched = plugin.Open();
+  plugin.Deliver();
+
+  std::mutex mutex;
+  std::vector<int64_t> opened;
+  std::atomic<int> painted{0};
+  std::atomic<int> broken{0};
+  std::atomic<bool> stop{false};
+  std::thread raster([&] {
+    const auto paint = [&](int64_t id) {
+      if (!IsWholePicture(plugin.engine.Paint(id, kSide, kSide))) ++broken;
+    };
+    while (!stop) {
+      std::vector<int64_t> ids;
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        ids.swap(opened);
+      }
+      for (int64_t id : ids) {
+        paint(id);
+        ++painted;
+      }
+      paint(watched);
+    }
+  });
+
+  for (int round = 0; round < kRounds; ++round) {
+    std::vector<int64_t> ids;
+    for (int i = 0; i < kPerRound; ++i) {
+      ids.push_back(plugin.Open());
+      g_object_weak_ref(G_OBJECT(reinterpret_cast<gpointer>(ids.back())),
+                        CountFinalized, &finalized);
+    }
+    plugin.Deliver();
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      opened = ids;
+    }
+    if (!PumpUntil([&] { return painted == (round + 1) * kPerRound; })) break;
+    for (int64_t id : ids) CHECK(plugin.Close(id));
+  }
+  CHECK(PumpUntil([&] { return finalized == kRounds * kPerRound; }));
+  stop = true;
+  raster.join();
+  CHECK(broken == 0);
+  CHECK(plugin.engine.gl_textures() == 1);
 }
 
 }  // namespace

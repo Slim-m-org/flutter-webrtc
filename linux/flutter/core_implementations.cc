@@ -34,9 +34,11 @@ namespace flutter {
 // deletes a texture's GL name in whatever context is current when the last
 // reference goes, and only the raster thread has the one that owns it.
 //
-// They wait for the next copy of any texture. That copy takes all of them, so
-// only pictures drawn since the copy before it are ever held. When the engine
-// goes away its context takes what is left, and the small objects stay.
+// They wait for the next copy of any texture of this plugin's registrar. That
+// copy takes all of them, so only pictures drawn since the copy before it are
+// ever held. When the engine goes away its context takes what is left, and the
+// small objects stay. Under the software renderer the engine never copies, so
+// there they stay until the process ends.
 class ClosedTextures {
  public:
   void Add(FlTextureProxy* texture) {
