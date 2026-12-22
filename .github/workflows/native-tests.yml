@@ -57,8 +57,8 @@ jobs:
       - name: Build
         run: cmake --build build/native-tests --parallel 4
 
-      - name: The portal guard tests were built
-        run: test -x build/native-tests/portal_guard_tests
+      - name: The tests that need glib were built
+        run: test -x build/native-tests/portal_guard_tests && test -x build/native-tests/renderer_tests
 
       - name: Test
         run: ctest --test-dir build/native-tests --output-on-failure

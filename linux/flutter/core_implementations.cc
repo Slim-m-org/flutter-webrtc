@@ -14,7 +14,10 @@
 // manually include files.
 
 #include <cassert>
+#include <functional>
 #include <iostream>
+#include <memory>
+#include <utility>
 #include <variant>
 
 #include "binary_messenger_impl.h"
@@ -25,6 +28,8 @@
 struct FlTextureProxy {
   FlPixelBufferTexture parent_instance;
   flutter::TextureVariant* texture = nullptr;
+  // Goes up when a copy starts and again when it ends, so it is odd during one.
+  gint copy_steps = 0;
 };
 
 struct FlTextureProxyClass {
@@ -45,13 +50,12 @@ static gboolean fl_texture_proxy_copy_pixels(FlPixelBufferTexture* texture,
                                              uint32_t* height,
                                              GError** error) {
   FlTextureProxy* proxy = FL_TEXTURE_PROXY(texture);
-  if (proxy->texture == nullptr) {
-    return TRUE;
-  }
   flutter::PixelBufferTexture& pixel_buffer =
       std::get<flutter::PixelBufferTexture>(*proxy->texture);
+  g_atomic_int_inc(&proxy->copy_steps);
   const FlutterDesktopPixelBuffer* copy =
       pixel_buffer.CopyPixelBuffer(*width, *height);
+  g_atomic_int_inc(&proxy->copy_steps);
   if (copy == nullptr) {
     return TRUE;
   }
@@ -220,9 +224,41 @@ void ReplyManager::SendResponseData(const std::vector<uint8_t>* data) {
 
 // ========== texture_registrar_impl.h ==========
 
+namespace {
+
+// An unregistered texture the raster thread may still be drawing. It belongs to
+// its timer and to nothing else, so it can outlive the registrar.
+struct RetiredTexture {
+  FlTextureProxy* proxy;
+  std::function<void()> on_released;
+  gint seen_copy_steps;
+};
+
+// Ends the wait after a whole delay in which no copy ran.
+gboolean CheckRetiredTexture(gpointer user_data) {
+  auto* retired = static_cast<RetiredTexture*>(user_data);
+  const gint steps = g_atomic_int_get(&retired->proxy->copy_steps);
+  const bool idle = steps == retired->seen_copy_steps && steps % 2 == 0;
+  retired->seen_copy_steps = steps;
+  return idle ? G_SOURCE_REMOVE : G_SOURCE_CONTINUE;
+}
+
+void ReleaseRetiredTexture(gpointer user_data) {
+  std::unique_ptr<RetiredTexture> retired(
+      static_cast<RetiredTexture*>(user_data));
+  g_object_unref(retired->proxy);
+  if (retired->on_released) {
+    retired->on_released();
+  }
+}
+
+}  // namespace
+
 TextureRegistrarImpl::TextureRegistrarImpl(
-    FlTextureRegistrar* texture_registrar_ref)
-    : texture_registrar_ref_(texture_registrar_ref) {}
+    FlTextureRegistrar* texture_registrar_ref,
+    unsigned release_delay_ms)
+    : texture_registrar_ref_(texture_registrar_ref),
+      release_delay_ms_(release_delay_ms) {}
 
 TextureRegistrarImpl::~TextureRegistrarImpl() = default;
 
@@ -244,18 +280,23 @@ bool TextureRegistrarImpl::MarkTextureFrameAvailable(int64_t texture_id) {
   return false;
 }
 
-bool TextureRegistrarImpl::UnregisterTexture(int64_t texture_id) {
+void TextureRegistrarImpl::UnregisterTexture(int64_t texture_id,
+                                             std::function<void()> callback) {
   auto it = textures_.find(texture_id);
-  if (it != textures_.end()) {
-    auto texture = it->second;
-    textures_.erase(it);
-    FL_TEXTURE_PROXY(texture)->texture = nullptr;
-    bool success = fl_texture_registrar_unregister_texture(
-        texture_registrar_ref_, FL_TEXTURE(texture));
-    g_object_unref(texture);
-    return success;
+  if (it == textures_.end()) {
+    if (callback) {
+      callback();
+    }
+    return;
   }
-  return false;
+  FlTextureProxy* texture = it->second;
+  textures_.erase(it);
+  fl_texture_registrar_unregister_texture(texture_registrar_ref_,
+                                          FL_TEXTURE(texture));
+  auto* retired = new RetiredTexture{texture, std::move(callback),
+                                     g_atomic_int_get(&texture->copy_steps)};
+  g_timeout_add_full(G_PRIORITY_DEFAULT, release_delay_ms_, CheckRetiredTexture,
+                     retired, ReleaseRetiredTexture);
 }
 
 }  // namespace flutter

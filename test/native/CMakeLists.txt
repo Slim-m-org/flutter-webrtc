@@ -153,6 +153,29 @@ if(TARGET PkgConfig::GIO)
   target_link_libraries(portal_guard_tests PRIVATE PkgConfig::GIO Threads::Threads)
 endif()
 
+# The video renderer and the Linux texture registrar over a fake engine. No libwebrtc download and
+# no Flutter SDK: renderer/ stands in for both.
+if(TARGET PkgConfig::GIO AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_executable(renderer_tests
+    video_renderer_dispose_test.cc
+    renderer/fake_engine.cc
+    check_registry.cc
+    main.cc
+    "${ROOT}/common/cpp/src/flutter_common.cc"
+    "${ROOT}/common/cpp/src/flutter_video_renderer.cc"
+    "${ROOT}/linux/flutter/core_implementations.cc"
+    "${ROOT}/linux/flutter/standard_codec.cc"
+  )
+  target_include_directories(renderer_tests PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}"
+    "${CMAKE_CURRENT_LIST_DIR}/renderer"
+    "${ROOT}/common/cpp/include"
+    "${ROOT}/linux/flutter"
+    "${ROOT}/linux/flutter/include"
+  )
+  target_link_libraries(renderer_tests PRIVATE PkgConfig::GIO Threads::Threads)
+endif()
+
 # The Linux system-audio capturer against a live PulseAudio or PipeWire server, so it only
 # runs from ctest with -DPULSE_CAPTURE_TESTS=ON, on a host that has one (see README).
 if(PkgConfig_FOUND)
@@ -190,6 +213,9 @@ add_test(NAME native_tests COMMAND native_tests ${_strict_flag})
 add_test(NAME thread_tests COMMAND thread_tests ${_strict_flag})
 if(TARGET portal_guard_tests)
   add_test(NAME portal_guard_tests COMMAND portal_guard_tests ${_strict_flag})
+endif()
+if(TARGET renderer_tests)
+  add_test(NAME renderer_tests COMMAND renderer_tests ${_strict_flag})
 endif()
 option(PULSE_CAPTURE_TESTS "Run pulse_capture_tests, which need a PulseAudio or PipeWire server" OFF)
 if(PULSE_CAPTURE_TESTS AND TARGET pulse_capture_tests)

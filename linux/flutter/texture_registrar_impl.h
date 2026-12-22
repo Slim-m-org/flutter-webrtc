@@ -5,6 +5,12 @@
 #ifndef FLUTTER_SHELL_PLATFORM_COMMON_CLIENT_WRAPPER_TEXTURE_REGISTRAR_IMPL_H_
 #define FLUTTER_SHELL_PLATFORM_COMMON_CLIENT_WRAPPER_TEXTURE_REGISTRAR_IMPL_H_
 
+#include <flutter_linux/flutter_linux.h>
+
+#include <cstdint>
+#include <functional>
+#include <map>
+
 #include "include/flutter/texture_registrar.h"
 
 struct FlTextureProxy;
@@ -15,7 +21,13 @@ namespace flutter {
 // TextureRegistrar API.
 class TextureRegistrarImpl : public TextureRegistrar {
  public:
-  explicit TextureRegistrarImpl(FlTextureRegistrar* texture_registrar_ref);
+  // Far longer than the raster thread takes to upload one picture, and short
+  // enough that closing many large ones does not pile up memory.
+  static constexpr unsigned kReleaseDelayMs = 2000;
+
+  // |release_delay_ms| is how long an unregistered texture is kept.
+  explicit TextureRegistrarImpl(FlTextureRegistrar* texture_registrar_ref,
+                                unsigned release_delay_ms = kReleaseDelayMs);
   virtual ~TextureRegistrarImpl();
 
   // Prevent copying.
@@ -29,11 +41,17 @@ class TextureRegistrarImpl : public TextureRegistrar {
   bool MarkTextureFrameAvailable(int64_t texture_id) override;
 
   // |flutter::TextureRegistrar|
-  bool UnregisterTexture(int64_t texture_id) override;
+  //
+  // The engine only posts the removal to its raster thread and says nothing
+  // when that is done, and a paint already under way uses the texture without
+  // a reference. So the texture is released after a delay with no copy in it.
+  void UnregisterTexture(int64_t texture_id,
+                         std::function<void()> callback) override;
 
  private:
   // Handle for interacting with the C API.
   FlTextureRegistrar* texture_registrar_ref_;
+  const unsigned release_delay_ms_;
   std::map<int64_t, FlTextureProxy*> textures_;
 };
 
