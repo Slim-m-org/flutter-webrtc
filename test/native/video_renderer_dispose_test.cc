@@ -415,14 +415,42 @@ TEST(VideoRenderer_ClosedTexturesWaitForTheirOwnEngine) {
   CHECK(plugin.engine.gl_textures() == 1);
 }
 
-// A view that never drew has no GL texture, so nothing has to wait for a paint.
-TEST(VideoRenderer_ClosedBeforeItsFirstPaintNeedsNoPaint) {
+// A view that never drew has no GL texture, and its object still goes.
+TEST(VideoRenderer_ClosedBeforeItsFirstPaintGoesWithTheNextPaint) {
   Plugin plugin(kShortDelayMs);
   const int64_t id = plugin.Open();
+  plugin.Deliver();
   auto* texture = reinterpret_cast<gpointer>(id);
   g_object_add_weak_pointer(G_OBJECT(texture), &texture);
   CHECK(plugin.Close(id));
-  CHECK(PumpUntil([&] { return texture == nullptr; }));
+  CHECK(PumpUntil([&] { return plugin.released == 1; }));
+
+  const int64_t next = plugin.Open();
+  plugin.Deliver();
+  CHECK(IsWholePicture(PaintOnRasterThread(plugin, next).get()));
+  CHECK(texture == nullptr);
+}
+
+// However long the raster thread stalls after its lookup, the texture it holds
+// is still there and no longer reaches the freed renderer.
+TEST(VideoRenderer_CopiedAfterTheRendererIsReleased) {
+  Plugin plugin(kShortDelayMs);
+  Gate looked_up;
+  plugin.engine.on_looked_up = [&] { looked_up.Pass(); };
+  const int64_t id = plugin.Open();
+  plugin.Deliver();
+  auto paint = PaintOnRasterThread(plugin, id);
+  looked_up.WaitReached();
+
+  CHECK(plugin.Close(id));
+  CHECK(PumpUntil([&] { return plugin.released == 1; }));
+  looked_up.Open();
+  CHECK(paint.get().empty());
+
+  const int64_t next = plugin.Open();
+  plugin.Deliver();
+  CHECK(IsWholePicture(PaintOnRasterThread(plugin, next).get()));
+  CHECK(plugin.engine.gl_textures() == 1);
 }
 
 // Shutdown can take the registrar and the messenger before a held renderer goes.

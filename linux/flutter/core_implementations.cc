@@ -35,8 +35,8 @@ namespace flutter {
 // reference goes, and only the raster thread has the one that owns it.
 //
 // They wait for the next copy of any texture. That copy takes all of them, so
-// no more are ever held than were open at once, and what is left when the
-// engine goes away goes with its context.
+// only pictures drawn since the copy before it are ever held. When the engine
+// goes away its context takes what is left, and the small objects stay.
 class ClosedTextures {
  public:
   void Add(FlTextureProxy* texture) {
@@ -71,6 +71,10 @@ struct FlTextureProxy {
   gint copy_steps = 0;
 };
 
+// What copy_steps holds once the renderer may be freed. No copy starts from an
+// odd count, so it cannot be mistaken for one.
+static constexpr gint kNoMoreCopies = -1;
+
 struct FlTextureProxyClass {
   FlPixelBufferTextureClass parent_class;
 };
@@ -89,10 +93,18 @@ static gboolean fl_texture_proxy_copy_pixels(FlPixelBufferTexture* texture,
                                              uint32_t* height,
                                              GError** error) {
   FlTextureProxy* proxy = FL_TEXTURE_PROXY(texture);
+  // The engine can look a texture up, stall past the release of its renderer
+  // and only then ask for the copy. It gets no picture, and since |texture| is
+  // itself one of the closed ones then, those wait for another copy.
+  const gint steps = g_atomic_int_get(&proxy->copy_steps);
+  if (steps == kNoMoreCopies ||
+      !g_atomic_int_compare_and_exchange(&proxy->copy_steps, steps,
+                                         steps + 1)) {
+    return TRUE;
+  }
   proxy->closed_textures->Release();
   flutter::PixelBufferTexture& pixel_buffer =
       std::get<flutter::PixelBufferTexture>(*proxy->texture);
-  g_atomic_int_inc(&proxy->copy_steps);
   const FlutterDesktopPixelBuffer* copy =
       pixel_buffer.CopyPixelBuffer(*width, *height);
   g_atomic_int_inc(&proxy->copy_steps);
@@ -286,24 +298,22 @@ struct RetiredTexture {
   gint seen_copy_steps;
 };
 
-// Ends the wait after a whole delay in which no copy ran.
+// Ends the wait after a whole delay in which no copy ran, and lets none start.
 gboolean CheckRetiredTexture(gpointer user_data) {
   auto* retired = static_cast<RetiredTexture*>(user_data);
   const gint steps = g_atomic_int_get(&retired->proxy->copy_steps);
   const bool idle = steps == retired->seen_copy_steps && steps % 2 == 0;
   retired->seen_copy_steps = steps;
-  return idle ? G_SOURCE_REMOVE : G_SOURCE_CONTINUE;
+  const bool closed =
+      idle && g_atomic_int_compare_and_exchange(&retired->proxy->copy_steps,
+                                                steps, kNoMoreCopies);
+  return closed ? G_SOURCE_REMOVE : G_SOURCE_CONTINUE;
 }
 
 void ReleaseRetiredTexture(gpointer user_data) {
   std::unique_ptr<RetiredTexture> retired(
       static_cast<RetiredTexture*>(user_data));
-  if (g_atomic_int_get(&retired->proxy->copy_steps) == 0) {
-    // Never drawn, so there is no GL texture to delete.
-    g_object_unref(retired->proxy);
-  } else {
-    retired->proxy->closed_textures->Add(retired->proxy);
-  }
+  retired->proxy->closed_textures->Add(retired->proxy);
   if (retired->on_released) {
     retired->on_released();
   }
