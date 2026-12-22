@@ -268,7 +268,7 @@ bool IsWholePicture(const std::vector<uint8_t>& pixels) {
 }
 
 constexpr unsigned kShortDelayMs = 30;
-// Longer than a test takes to get from a close to the end of the paint.
+// Leaves a slow machine room between a check and the release after it.
 constexpr unsigned kLongDelayMs = 1000;
 
 // A conversion that outlasts the delay still keeps the renderer it writes to.
@@ -300,6 +300,8 @@ TEST(VideoRenderer_ClosedWhileTheRasterThreadUploads) {
   copied.WaitReached();
 
   CHECK(plugin.Close(id));
+  Pump(milliseconds(kLongDelayMs / 5));
+  CHECK(plugin.released == 0);
   copied.Open();
   CHECK(IsWholePicture(paint.get()));
   CHECK(PumpUntil([&] { return plugin.released == 1; }));
@@ -316,7 +318,33 @@ TEST(VideoRenderer_ClosedAfterTheRasterThreadLooksTheTextureUp) {
   looked_up.WaitReached();
 
   CHECK(plugin.Close(id));
+  Pump(milliseconds(kLongDelayMs / 5));
+  CHECK(plugin.released == 0);
   looked_up.Open();
+  CHECK(IsWholePicture(paint.get()));
+  CHECK(PumpUntil([&] { return plugin.released == 1; }));
+}
+
+// A copy that starts and ends after the close still gets a whole delay for its
+// upload, so the release comes later than one delay after the close.
+TEST(VideoRenderer_CopiedAfterTheCloseAndStillUploading) {
+  Plugin plugin(kLongDelayMs);
+  Gate looked_up;
+  Gate copied;
+  plugin.engine.on_looked_up = [&] { looked_up.Pass(); };
+  plugin.engine.on_copied = [&] { copied.Pass(); };
+  const int64_t id = plugin.Open();
+  plugin.Deliver();
+  auto paint = PaintOnRasterThread(plugin, id);
+  looked_up.WaitReached();
+
+  CHECK(plugin.Close(id));
+  looked_up.Open();
+  copied.WaitReached();
+  Pump(milliseconds(kLongDelayMs + kLongDelayMs / 5));
+  CHECK(plugin.released == 0);
+
+  copied.Open();
   CHECK(IsWholePicture(paint.get()));
   CHECK(PumpUntil([&] { return plugin.released == 1; }));
 }
