@@ -38,6 +38,7 @@ It is built when glib is found, and prints `skip` when there is no `dbus-daemon`
 `renderer_tests` runs the video renderer and the Linux texture registrar over a fake engine that paints from its own raster thread.
 It is built when glib is found, with small stand-ins for libwebrtc and the Flutter Linux headers in `renderer/`.
 What it guards against is a freed texture that is still being drawn, so run it under `-fsanitize=address` and `-fsanitize=thread`.
+It also counts the GL textures left in the engine's context, which only a release on the raster thread can delete.
 
 `pulse_capture_tests` drives the Linux system-audio capturer against a live PulseAudio or PipeWire server, with two null sinks it loads itself, and prints `skip` when there is none.
 Run it on a private server, never the desktop's: it loads and unloads sinks and changes the default sink, which it restores afterwards.

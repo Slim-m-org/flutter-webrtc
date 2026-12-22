@@ -218,9 +218,7 @@ struct Plugin {
         base(std::make_unique<FlutterWebRTCBase>(messenger.get(),
                                                  textures.get(),
                                                  &tasks)),
-        renderers(std::make_unique<FlutterVideoRendererManager>(base.get())) {
-    Streams()["stream"] = new RefCountedObject<FakeStream>(track);
-  }
+        renderers(std::make_unique<FlutterVideoRendererManager>(base.get())) {}
   ~Plugin() { Streams().clear(); }
 
   // Opens a renderer showing the shared track.
@@ -234,6 +232,7 @@ struct Plugin {
     return id;
   }
   SetSrcObjectStatus Show(int64_t id) {
+    Streams()["stream"] = stream;
     return renderers->VideoRendererSetSrcObject(id, "stream", "", "");
   }
   void Deliver(Gate* halfway = nullptr) {
@@ -251,6 +250,8 @@ struct Plugin {
   InlineTaskRunner tasks;
   std::atomic<int> released{0};
   scoped_refptr<FakeTrack> track = new RefCountedObject<FakeTrack>();
+  scoped_refptr<RTCMediaStream> stream =
+      new RefCountedObject<FakeStream>(track);
   std::unique_ptr<flutter::TextureRegistrarImpl> textures;
   std::unique_ptr<FlutterWebRTCBase> base;
   std::unique_ptr<FlutterVideoRendererManager> renderers;
@@ -368,6 +369,60 @@ TEST(VideoRenderer_ClosedRenderersAreAllReleased) {
   CHECK(plugin.messenger->handlers() == 0);
   // The renderers all hold the last frame, so it goes with the last of them.
   CHECK(PumpUntil([&] { return plugin.released == already + 1; }));
+}
+
+// Opens and closes renderers that were all drawn, until their memory is gone.
+void OpenPaintAndClose(Plugin& plugin, int count) {
+  std::vector<int64_t> ids;
+  for (int i = 0; i < count; ++i) ids.push_back(plugin.Open());
+  plugin.Deliver();
+  for (int64_t id : ids) {
+    CHECK(IsWholePicture(PaintOnRasterThread(plugin, id).get()));
+  }
+  const int before = plugin.released;
+  for (int64_t id : ids) CHECK(plugin.Close(id));
+  // They share the last frame, so it goes with the last of them.
+  CHECK(PumpUntil([&] { return plugin.released == before + 1; }));
+}
+
+// Only the engine's own GL context can delete the texture a paint made.
+TEST(VideoRenderer_ClosedTexturesGoWithTheNextPaint) {
+  constexpr int kCount = 20;
+  Plugin plugin(kShortDelayMs);
+  OpenPaintAndClose(plugin, kCount);
+  const int64_t next = plugin.Open();
+  plugin.Deliver();
+  CHECK(IsWholePicture(PaintOnRasterThread(plugin, next).get()));
+  CHECK(plugin.engine.gl_textures() == 1);
+}
+
+// Each engine has its own context, where the other's names mean nothing.
+TEST(VideoRenderer_ClosedTexturesWaitForTheirOwnEngine) {
+  Plugin plugin(kShortDelayMs);
+  Plugin other(kShortDelayMs);
+  OpenPaintAndClose(plugin, 1);
+  CHECK(plugin.engine.gl_textures() == 1);
+
+  const int64_t theirs = other.Open();
+  other.Deliver();
+  CHECK(IsWholePicture(PaintOnRasterThread(other, theirs).get()));
+  CHECK(other.engine.gl_textures() == 1);
+  CHECK(plugin.engine.gl_textures() == 1);
+
+  const int64_t mine = plugin.Open();
+  plugin.Deliver();
+  CHECK(IsWholePicture(PaintOnRasterThread(plugin, mine).get()));
+  CHECK(plugin.engine.gl_textures() == 1);
+}
+
+// A view that never drew has no GL texture, so nothing has to wait for a paint.
+TEST(VideoRenderer_ClosedBeforeItsFirstPaintNeedsNoPaint) {
+  Plugin plugin(kShortDelayMs);
+  const int64_t id = plugin.Open();
+  auto* texture = reinterpret_cast<gpointer>(id);
+  g_object_add_weak_pointer(G_OBJECT(texture), &texture);
+  CHECK(plugin.Close(id));
+  CHECK(PumpUntil([&] { return texture == nullptr; }));
 }
 
 // Shutdown can take the registrar and the messenger before a held renderer goes.

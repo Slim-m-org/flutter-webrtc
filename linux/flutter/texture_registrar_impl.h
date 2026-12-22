@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 
 #include "include/flutter/texture_registrar.h"
@@ -17,6 +18,8 @@
 struct FlTextureProxy;
 
 namespace flutter {
+
+class ClosedTextures;
 
 // Wrapper around a FlTextureRegistrar that implements the
 // TextureRegistrar API.
@@ -45,7 +48,9 @@ class TextureRegistrarImpl : public TextureRegistrar {
   //
   // The engine only posts the removal to its raster thread and says nothing
   // when that is done, and a paint already under way uses the texture without
-  // a reference. So the texture is released after a delay with no copy in it.
+  // a reference. So |callback| runs after a delay with no copy in it. The
+  // texture object itself then waits for the raster thread's next copy, since
+  // only there can the engine delete its GL texture.
   void UnregisterTexture(int64_t texture_id,
                          std::function<void()> callback) override;
 
@@ -53,6 +58,7 @@ class TextureRegistrarImpl : public TextureRegistrar {
   // Handle for interacting with the C API.
   FlTextureRegistrar* texture_registrar_ref_;
   const unsigned release_delay_ms_;
+  const std::shared_ptr<ClosedTextures> closed_textures_;
   // Frames are marked from decoder threads while the platform thread registers.
   std::mutex textures_mutex_;
   std::map<int64_t, FlTextureProxy*> textures_;
