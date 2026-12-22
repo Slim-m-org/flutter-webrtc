@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <mutex>
 
 #include "include/flutter/texture_registrar.h"
 
@@ -52,6 +53,8 @@ class TextureRegistrarImpl : public TextureRegistrar {
   // Handle for interacting with the C API.
   FlTextureRegistrar* texture_registrar_ref_;
   const unsigned release_delay_ms_;
+  // Frames are marked from decoder threads while the platform thread registers.
+  std::mutex textures_mutex_;
   std::map<int64_t, FlTextureProxy*> textures_;
 };
 

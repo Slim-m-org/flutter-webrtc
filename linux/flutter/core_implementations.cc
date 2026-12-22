@@ -267,11 +267,14 @@ int64_t TextureRegistrarImpl::RegisterTexture(TextureVariant* texture) {
   fl_texture_registrar_register_texture(texture_registrar_ref_,
                                         FL_TEXTURE(texture_proxy));
   int64_t texture_id = reinterpret_cast<int64_t>(texture_proxy);
+  std::lock_guard<std::mutex> lock(textures_mutex_);
   textures_[texture_id] = texture_proxy;
   return texture_id;
 }
 
 bool TextureRegistrarImpl::MarkTextureFrameAvailable(int64_t texture_id) {
+  // Held over the engine call, so the texture is not unregistered during it.
+  std::lock_guard<std::mutex> lock(textures_mutex_);
   auto it = textures_.find(texture_id);
   if (it != textures_.end()) {
     return fl_texture_registrar_mark_texture_frame_available(
@@ -282,15 +285,21 @@ bool TextureRegistrarImpl::MarkTextureFrameAvailable(int64_t texture_id) {
 
 void TextureRegistrarImpl::UnregisterTexture(int64_t texture_id,
                                              std::function<void()> callback) {
-  auto it = textures_.find(texture_id);
-  if (it == textures_.end()) {
+  FlTextureProxy* texture = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(textures_mutex_);
+    auto it = textures_.find(texture_id);
+    if (it != textures_.end()) {
+      texture = it->second;
+      textures_.erase(it);
+    }
+  }
+  if (!texture) {
     if (callback) {
       callback();
     }
     return;
   }
-  FlTextureProxy* texture = it->second;
-  textures_.erase(it);
   fl_texture_registrar_unregister_texture(texture_registrar_ref_,
                                           FL_TEXTURE(texture));
   auto* retired = new RetiredTexture{texture, std::move(callback),

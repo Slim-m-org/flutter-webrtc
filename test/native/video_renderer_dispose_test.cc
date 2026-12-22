@@ -356,4 +356,41 @@ TEST(VideoRenderer_ReleasedAfterThePluginIsGone) {
   CHECK(PumpUntil([&] { return plugin.released == 1; }));
 }
 
+// A stream still being watched reports its frames from the decoder's thread
+// while the platform thread opens and closes other renderers.
+TEST(VideoRenderer_OthersOpenAndCloseWhileFramesArrive) {
+  Plugin plugin(kShortDelayMs);
+  const int64_t watched = plugin.Open();
+  FlutterDesktopPixelBuffer pixels{};
+  flutter::TextureVariant texture(flutter::PixelBufferTexture(
+      [&pixels](size_t, size_t) { return &pixels; }));
+  std::atomic<bool> stop{false};
+  std::atomic<int> missed{0};
+  std::atomic<int> marks{0};
+  std::thread decoder([&] {
+    while (!stop) {
+      if (!plugin.textures->MarkTextureFrameAvailable(watched)) ++missed;
+      ++marks;
+    }
+  });
+  CHECK(PumpUntil([&] { return marks > 0; }));
+  int released = 0;
+  // Many at once, so the decoder's lookup walks past textures that come and go.
+  constexpr int kRounds = 20;
+  constexpr int kPerRound = 64;
+  for (int round = 0; round < kRounds; ++round) {
+    std::vector<int64_t> ids;
+    for (int i = 0; i < kPerRound; ++i) {
+      ids.push_back(plugin.textures->RegisterTexture(&texture));
+    }
+    for (int64_t id : ids) {
+      plugin.textures->UnregisterTexture(id, [&released] { ++released; });
+    }
+  }
+  stop = true;
+  decoder.join();
+  CHECK(missed == 0);
+  CHECK(PumpUntil([&] { return released == kRounds * kPerRound; }));
+}
+
 }  // namespace
