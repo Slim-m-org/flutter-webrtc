@@ -152,6 +152,12 @@ void FlutterVideoRenderer::SetVideoTrack(scoped_refptr<RTCVideoTrack> track) {
   }
 }
 
+void FlutterVideoRenderer::Detach() {
+  SetVideoTrack(nullptr);
+  throttle_.reset();
+  event_channel_.reset();
+}
+
 bool FlutterVideoRenderer::CheckMediaStream(std::string mediaId) {
   if (0 == mediaId.size() || 0 == media_stream_id.size()) {
     return false;
@@ -269,13 +275,16 @@ void FlutterVideoRendererManager::VideoRendererDispose(
     std::unique_ptr<MethodResultProxy> result) {
   auto it = renderers_.find(texture_id);
   if (it != renderers_.end()) {
-    it->second->SetVideoTrack(nullptr);
 #if defined(_WINDOWS)
+    it->second->SetVideoTrack(nullptr);
     base_->textures_->UnregisterTexture(texture_id,
                                         [&, it] { renderers_.erase(it); });
 #else
-    base_->textures_->UnregisterTexture(texture_id);
+    scoped_refptr<FlutterVideoRenderer> renderer = it->second;
     renderers_.erase(it);
+    renderer->Detach();
+    base_->textures_->UnregisterTexture(
+        texture_id, [renderer]() mutable { renderer = nullptr; });
 #endif
     result->Success();
     return;

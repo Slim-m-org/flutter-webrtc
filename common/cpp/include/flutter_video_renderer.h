@@ -37,6 +37,10 @@ class FlutterVideoRenderer
 
   void SetVideoTrack(scoped_refptr<RTCVideoTrack> track);
 
+  // Lets go of the track, the throttle and the Dart side, for a renderer that
+  // the raster thread can still copy from. It takes no track afterwards.
+  void Detach();
+
   int64_t texture_id() { return texture_id_; }
 
   bool CheckMediaStream(std::string mediaId);

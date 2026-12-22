@@ -80,8 +80,11 @@ class TextureRegistrar {
   virtual bool MarkTextureFrameAvailable(int64_t texture_id) = 0;
 
   // Unregisters an existing Texture object.
-  // Textures must not be unregistered while they're in use.
-  virtual bool UnregisterTexture(int64_t texture_id) = 0;
+  //
+  // The raster thread can still be drawing the texture when this returns. It
+  // must stay valid until |callback| runs, later, on the platform thread.
+  virtual void UnregisterTexture(int64_t texture_id,
+                                 std::function<void()> callback) = 0;
 };
 
 }  // namespace flutter
