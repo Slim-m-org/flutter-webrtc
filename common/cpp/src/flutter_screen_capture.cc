@@ -538,10 +538,34 @@ void FlutterScreenCapture::OnMediaSourceThumbnailChanged(
 }
 
 void FlutterScreenCapture::OnStart(scoped_refptr<RTCDesktopCapturer> capturer) {
+  {
+    std::lock_guard<std::mutex> lock(capturers_mutex_);
+    if (paused_screens_.erase(capturer.get()) == 0) {
+      return;
+    }
+  }
+  SendCapturerEvent("desktopCapturerResumed", capturer);
 }
 
 void FlutterScreenCapture::OnPaused(
-    scoped_refptr<RTCDesktopCapturer> capturer) {}
+    scoped_refptr<RTCDesktopCapturer> capturer) {
+  scoped_refptr<MediaSource> source = capturer->source();
+  if (!source.get() || source->type() != kScreen) {
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> lock(capturers_mutex_);
+    const bool active = std::any_of(
+        active_capturers_.begin(), active_capturers_.end(),
+        [&capturer](const scoped_refptr<RTCDesktopCapturer>& other) {
+          return other.get() == capturer.get();
+        });
+    if (!active || !paused_screens_.insert(capturer.get()).second) {
+      return;
+    }
+  }
+  SendCapturerEvent("desktopCapturerPaused", capturer);
+}
 
 void FlutterScreenCapture::OnStop(scoped_refptr<RTCDesktopCapturer> capturer) {
   Loopback loopback = loopback_.TakeFor(capturer.get());
@@ -557,6 +581,7 @@ void FlutterScreenCapture::OnStop(scoped_refptr<RTCDesktopCapturer> capturer) {
   scoped_refptr<RTCDesktopCapturer> retired;
   {
     std::lock_guard<std::mutex> lock(capturers_mutex_);
+    paused_screens_.erase(capturer.get());
     for (auto it = active_capturers_.begin(); it != active_capturers_.end();
          ++it) {
       if (it->get() == capturer.get()) {
@@ -627,8 +652,14 @@ AppShareHost FlutterScreenCapture::ApplicationShareHost(
 
 void FlutterScreenCapture::OnError(scoped_refptr<RTCDesktopCapturer> capturer) {
   // Tells Dart the share's source is gone, e.g. its window was closed.
+  SendCapturerEvent("desktopCapturerError", capturer);
+}
+
+void FlutterScreenCapture::SendCapturerEvent(
+    const char* event,
+    const scoped_refptr<RTCDesktopCapturer>& capturer) {
   EncodableMap info;
-  info[EncodableValue("event")] = "desktopCapturerError";
+  info[EncodableValue("event")] = EncodableValue(event);
   scoped_refptr<MediaSource> source = capturer->source();
   info[EncodableValue("id")] =
       EncodableValue(source.get() ? source->id().std_string() : std::string());

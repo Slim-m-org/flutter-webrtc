@@ -70,6 +70,15 @@ abstract class DesktopCapturer {
   /// itself goes on, such as after the audio service restarted.
   StreamController<String> get onLoopbackError => throw UnimplementedError();
 
+  /// The source id of a shared screen that has no picture for now, such as a
+  /// monitor that was unplugged. Can be short, also right after a share
+  /// begins. Windows and Linux only.
+  StreamController<String> get onCapturePaused => throw UnimplementedError();
+
+  /// The source id of a paused screen whose picture is back. A share that
+  /// stops while paused does not send this.
+  StreamController<String> get onCaptureResumed => throw UnimplementedError();
+
   ///Get the screen source of the specified types
   Future<List<DesktopCapturerSource>> getSources({
     required List<SourceType> types,

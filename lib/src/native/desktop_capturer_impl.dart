@@ -107,6 +107,16 @@ class DesktopCapturerNative extends DesktopCapturer {
   final StreamController<String> _onLoopbackError =
       StreamController.broadcast(sync: true);
 
+  @override
+  StreamController<String> get onCapturePaused => _onCapturePaused;
+  final StreamController<String> _onCapturePaused =
+      StreamController.broadcast(sync: true);
+
+  @override
+  StreamController<String> get onCaptureResumed => _onCaptureResumed;
+  final StreamController<String> _onCaptureResumed =
+      StreamController.broadcast(sync: true);
+
   final Map<String, DesktopCapturerSourceNative> _sources = {};
 
   void handleEvent(String event, Map<dynamic, dynamic> map) async {
@@ -138,6 +148,12 @@ class DesktopCapturerNative extends DesktopCapturer {
         break;
       case 'desktopCapturerError':
         _onCaptureError.add(map['id'] as String);
+        break;
+      case 'desktopCapturerPaused':
+        _onCapturePaused.add(map['id'] as String);
+        break;
+      case 'desktopCapturerResumed':
+        _onCaptureResumed.add(map['id'] as String);
         break;
       case 'loopbackError':
         _onLoopbackError.add(map['id'] as String);

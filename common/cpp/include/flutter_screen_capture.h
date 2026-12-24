@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -67,6 +68,10 @@ class FlutterScreenCapture : public MediaListObserver,
   void OnError(scoped_refptr<RTCDesktopCapturer> capturer) override;
 
   void OnLoopbackError(const std::string& source_id);
+
+  // Sends `event` with the source id of `capturer` to Dart.
+  void SendCapturerEvent(const char* event,
+                         const scoped_refptr<RTCDesktopCapturer>& capturer);
 
   // Tells Dart the application share `source_id` has no window left.
   void OnApplicationLost(const std::string& source_id);
@@ -158,6 +163,10 @@ class FlutterScreenCapture : public MediaListObserver,
   // platform thread is blocked on, it could deadlock.
   std::mutex capturers_mutex_;
   std::vector<scoped_refptr<RTCDesktopCapturer>> active_capturers_;
+
+  // The active screen capturers that have no picture for now. OnStart also
+  // comes when a share begins, which is no resume. Never dereferenced.
+  std::set<const RTCDesktopCapturer*> paused_screens_;
 
   // The application shares started here. Their poll threads list windows
   // through this object, so the destructor stops the ones still running. An
