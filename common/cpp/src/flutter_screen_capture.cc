@@ -538,12 +538,21 @@ void FlutterScreenCapture::OnMediaSourceThumbnailChanged(
 }
 
 void FlutterScreenCapture::OnStart(scoped_refptr<RTCDesktopCapturer> capturer) {
+  if (screen_pauses_.OnStarted(capturer.get())) {
+    SendCapturerEvent("desktopCapturerResumed", capturer);
+  }
 }
 
 void FlutterScreenCapture::OnPaused(
-    scoped_refptr<RTCDesktopCapturer> capturer) {}
+    scoped_refptr<RTCDesktopCapturer> capturer) {
+  if (screen_pauses_.OnPaused(capturer.get())) {
+    SendCapturerEvent("desktopCapturerPaused", capturer);
+  }
+}
 
 void FlutterScreenCapture::OnStop(scoped_refptr<RTCDesktopCapturer> capturer) {
+  screen_pauses_.Remove(capturer.get());
+
   Loopback loopback = loopback_.TakeFor(capturer.get());
   if (loopback) {
     // The stop joins the capture thread, so it runs on the worker.
@@ -627,8 +636,14 @@ AppShareHost FlutterScreenCapture::ApplicationShareHost(
 
 void FlutterScreenCapture::OnError(scoped_refptr<RTCDesktopCapturer> capturer) {
   // Tells Dart the share's source is gone, e.g. its window was closed.
+  SendCapturerEvent("desktopCapturerError", capturer);
+}
+
+void FlutterScreenCapture::SendCapturerEvent(
+    const char* event,
+    const scoped_refptr<RTCDesktopCapturer>& capturer) {
   EncodableMap info;
-  info[EncodableValue("event")] = "desktopCapturerError";
+  info[EncodableValue("event")] = EncodableValue(event);
   scoped_refptr<MediaSource> source = capturer->source();
   info[EncodableValue("id")] =
       EncodableValue(source.get() ? source->id().std_string() : std::string());
@@ -860,6 +875,10 @@ void FlutterScreenCapture::GetDisplayMedia(
           app_shares_.end());
     };
   } else {
+    scoped_refptr<MediaSource> shared = desktop_capturer->source();
+    if (shared.get() && shared->type() == kScreen) {
+      screen_pauses_.Add(desktop_capturer.get());
+    }
     desktop_capturer->RegisterDesktopCapturerObserver(observer_proxy_);
     {
       std::lock_guard<std::mutex> lock(capturers_mutex_);
@@ -901,11 +920,15 @@ void FlutterScreenCapture::GetDisplayMedia(
 
   base_->local_streams_[uuid] = stream;
 
-  if (desktop_capturer.get()) {
-    desktop_capturer->Start(CapturerRate(fps));
-  }
+  const bool failed = desktop_capturer.get() &&
+                      desktop_capturer->Start(CapturerRate(fps)) ==
+                          RTCDesktopCapturer::CS_FAILED;
 
   shared_result->Success(EncodableValue(params));
+  if (failed) {
+    // After the answer, so Dart knows the share that this ends.
+    SendCapturerEvent("desktopCapturerError", desktop_capturer);
+  }
   };
 
   if (!capture_audio) {

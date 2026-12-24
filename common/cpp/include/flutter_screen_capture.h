@@ -19,6 +19,7 @@
 #include "flutter_app_share.h"
 #include "loopback_capturer.h"
 #include "loopback_session.h"
+#include "screen_pauses.h"
 #include "rtc_audio_source.h"
 #include "rtc_audio_track.h"
 #include "rtc_desktop_capturer.h"
@@ -67,6 +68,10 @@ class FlutterScreenCapture : public MediaListObserver,
   void OnError(scoped_refptr<RTCDesktopCapturer> capturer) override;
 
   void OnLoopbackError(const std::string& source_id);
+
+  // Sends `event` with the source id of `capturer` to Dart.
+  void SendCapturerEvent(const char* event,
+                         const scoped_refptr<RTCDesktopCapturer>& capturer);
 
   // Tells Dart the application share `source_id` has no window left.
   void OnApplicationLost(const std::string& source_id);
@@ -158,6 +163,9 @@ class FlutterScreenCapture : public MediaListObserver,
   // platform thread is blocked on, it could deadlock.
   std::mutex capturers_mutex_;
   std::vector<scoped_refptr<RTCDesktopCapturer>> active_capturers_;
+
+  // Of the active capturers of a screen.
+  ScreenPauses screen_pauses_;
 
   // The application shares started here. Their poll threads list windows
   // through this object, so the destructor stops the ones still running. An
