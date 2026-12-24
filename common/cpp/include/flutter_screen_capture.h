@@ -10,7 +10,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <thread>
 #include <vector>
 
@@ -20,6 +19,7 @@
 #include "flutter_app_share.h"
 #include "loopback_capturer.h"
 #include "loopback_session.h"
+#include "screen_pauses.h"
 #include "rtc_audio_source.h"
 #include "rtc_audio_track.h"
 #include "rtc_desktop_capturer.h"
@@ -164,9 +164,8 @@ class FlutterScreenCapture : public MediaListObserver,
   std::mutex capturers_mutex_;
   std::vector<scoped_refptr<RTCDesktopCapturer>> active_capturers_;
 
-  // The active screen capturers that have no picture for now. OnStart also
-  // comes when a share begins, which is no resume. Never dereferenced.
-  std::set<const RTCDesktopCapturer*> paused_screens_;
+  // Of the active capturers of a screen.
+  ScreenPauses screen_pauses_;
 
   // The application shares started here. Their poll threads list windows
   // through this object, so the destructor stops the ones still running. An

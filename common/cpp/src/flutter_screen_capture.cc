@@ -538,36 +538,21 @@ void FlutterScreenCapture::OnMediaSourceThumbnailChanged(
 }
 
 void FlutterScreenCapture::OnStart(scoped_refptr<RTCDesktopCapturer> capturer) {
-  {
-    std::lock_guard<std::mutex> lock(capturers_mutex_);
-    if (paused_screens_.erase(capturer.get()) == 0) {
-      return;
-    }
+  if (screen_pauses_.OnStarted(capturer.get())) {
+    SendCapturerEvent("desktopCapturerResumed", capturer);
   }
-  SendCapturerEvent("desktopCapturerResumed", capturer);
 }
 
 void FlutterScreenCapture::OnPaused(
     scoped_refptr<RTCDesktopCapturer> capturer) {
-  scoped_refptr<MediaSource> source = capturer->source();
-  if (!source.get() || source->type() != kScreen) {
-    return;
+  if (screen_pauses_.OnPaused(capturer.get())) {
+    SendCapturerEvent("desktopCapturerPaused", capturer);
   }
-  {
-    std::lock_guard<std::mutex> lock(capturers_mutex_);
-    const bool active = std::any_of(
-        active_capturers_.begin(), active_capturers_.end(),
-        [&capturer](const scoped_refptr<RTCDesktopCapturer>& other) {
-          return other.get() == capturer.get();
-        });
-    if (!active || !paused_screens_.insert(capturer.get()).second) {
-      return;
-    }
-  }
-  SendCapturerEvent("desktopCapturerPaused", capturer);
 }
 
 void FlutterScreenCapture::OnStop(scoped_refptr<RTCDesktopCapturer> capturer) {
+  screen_pauses_.Remove(capturer.get());
+
   Loopback loopback = loopback_.TakeFor(capturer.get());
   if (loopback) {
     // The stop joins the capture thread, so it runs on the worker.
@@ -581,7 +566,6 @@ void FlutterScreenCapture::OnStop(scoped_refptr<RTCDesktopCapturer> capturer) {
   scoped_refptr<RTCDesktopCapturer> retired;
   {
     std::lock_guard<std::mutex> lock(capturers_mutex_);
-    paused_screens_.erase(capturer.get());
     for (auto it = active_capturers_.begin(); it != active_capturers_.end();
          ++it) {
       if (it->get() == capturer.get()) {
@@ -891,6 +875,10 @@ void FlutterScreenCapture::GetDisplayMedia(
           app_shares_.end());
     };
   } else {
+    scoped_refptr<MediaSource> shared = desktop_capturer->source();
+    if (shared.get() && shared->type() == kScreen) {
+      screen_pauses_.Add(desktop_capturer.get());
+    }
     desktop_capturer->RegisterDesktopCapturerObserver(observer_proxy_);
     {
       std::lock_guard<std::mutex> lock(capturers_mutex_);
