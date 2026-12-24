@@ -171,7 +171,8 @@ void PortalStreamWatch::Arm() {
 void PortalStreamWatch::Expect() {
   std::lock_guard<std::mutex> lock(g_mutex);
   g_last.reset();
-  g_choice = PortalChoice::kWaiting;
+  // Without the watch no answer would ever end the wait.
+  g_choice = g_installed ? PortalChoice::kWaiting : PortalChoice::kNotAsked;
 }
 
 PortalChoice PortalStreamWatch::Choice() {

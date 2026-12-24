@@ -32,6 +32,8 @@ struct FakePortal {
   GVariant* asked = nullptr;
 };
 FakePortal g_portal;
+// Read before the first Arm(), which lasts for the life of the process.
+PortalChoice g_choice_unwatched = PortalChoice::kWaiting;
 
 void Until(const std::function<bool()>& done) {
   const gint64 end = g_get_monotonic_time() + 5 * G_USEC_PER_SEC;
@@ -139,6 +141,7 @@ guint32 Number(GVariantDict* dict, const char* key) {
 
 // The portal's answer to Start.
 void Answer(guint32 response, const char* streams) {
+  StartPortal();
   GVariantBuilder results;
   g_variant_builder_init(&results, G_VARIANT_TYPE_VARDICT);
   if (streams) {
@@ -162,6 +165,10 @@ void Answer(guint32 response, const char* streams) {
   Until([&] { return seen; });
   g_dbus_connection_signal_unsubscribe(client, id);
   g_object_unref(client);
+}
+
+TEST(PortalStreamWatch_WithoutTheWatchNoAnswerIsWaitedFor) {
+  CHECK(g_choice_unwatched == PortalChoice::kNotAsked);
 }
 
 TEST(PortalStreamWatch_AsksForWindowsWhereThePortalHasThem) {
@@ -236,6 +243,8 @@ int main(int argc, char** argv) {
     return SuiteSkipped("no dbus-daemon to start a private session bus");
   }
   GTestDBus* bus = g_test_dbus_new(G_TEST_DBUS_NONE);
+  PortalStreamWatch::Expect();
+  g_choice_unwatched = PortalStreamWatch::Choice();
   g_test_dbus_up(bus);
   RunRegistry();
   return Finish();
