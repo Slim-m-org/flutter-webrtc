@@ -118,6 +118,21 @@ void FlutterWebRTC::HandleMethodCall(
     map[EncodableValue("width")] = EncodableValue(geometry->width);
     map[EncodableValue("height")] = EncodableValue(geometry->height);
     result->Success(EncodableValue(map));
+  } else if (method_call.method_name().compare("portalShareChoice") == 0) {
+    switch (PortalStreamWatch::Choice()) {
+      case PortalChoice::kNotAsked:
+        result->Success();
+        break;
+      case PortalChoice::kWaiting:
+        result->Success(EncodableValue("waiting"));
+        break;
+      case PortalChoice::kMonitor:
+        result->Success(EncodableValue("monitor"));
+        break;
+      case PortalChoice::kWindow:
+        result->Success(EncodableValue("window"));
+        break;
+    }
   } else if (method_call.method_name().compare("resetDesktopSources") == 0) {
     ResetDesktopSources(std::move(result));
   } else if (method_call.method_name().compare("updateDesktopSources") == 0) {
