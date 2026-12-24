@@ -920,11 +920,15 @@ void FlutterScreenCapture::GetDisplayMedia(
 
   base_->local_streams_[uuid] = stream;
 
-  if (desktop_capturer.get()) {
-    desktop_capturer->Start(CapturerRate(fps));
-  }
+  const bool failed = desktop_capturer.get() &&
+                      desktop_capturer->Start(CapturerRate(fps)) ==
+                          RTCDesktopCapturer::CS_FAILED;
 
   shared_result->Success(EncodableValue(params));
+  if (failed) {
+    // After the answer, so Dart knows the share that this ends.
+    SendCapturerEvent("desktopCapturerError", desktop_capturer);
+  }
   };
 
   if (!capture_audio) {
