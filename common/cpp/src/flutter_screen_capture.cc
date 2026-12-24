@@ -435,16 +435,6 @@ void FlutterScreenCapture::GetDesktopSources(
       [shared_result, response = SourcesReply()]() {
         shared_result->Success(response);
       });
-  // The pictures follow the reply as events, which name sources it introduced.
-  // A list that asked for windows is one a person picks from.
-  if (CanListWindows() &&
-      std::find(types.begin(), types.end(),
-                EncodableValue(std::string("window"))) != types.end()) {
-    std::lock_guard<std::mutex> build_lock(build_mutex_);
-    for (const auto& [type, list] : medialist_) {
-      list->UpdateSourceList(false, true);
-    }
-  }
 #else
   PostToWorker([this, types, shared_result]() {
     if (!BuildDesktopSourcesList(types, true)) {
