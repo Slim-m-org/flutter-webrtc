@@ -5,6 +5,7 @@
 #include "portal_stream_watch.h"
 
 #include "task_runner.h"
+#include "window_capture_options.h"
 
 #include <algorithm>
 #include <chrono>
@@ -48,6 +49,18 @@ struct NoComApi {
 };
 using WorkerComScope = ComScope<NoComApi>;
 #endif
+
+libwebrtc::RTCDesktopCapturerOptions CapturerOptionsFor(
+    const scoped_refptr<MediaSource>& source,
+    bool show_cursor) {
+#ifdef _WIN32
+  constexpr bool kOnWindows = true;
+#else
+  constexpr bool kOnWindows = false;
+#endif
+  return ShareCapturerOptions(kOnWindows && source->type() == kWindow,
+                              show_cursor);
+}
 
 // Waits, for a bounded time, until `capturer` holds the only reference left,
 // so that the capturer is destroyed on the calling thread when this returns
@@ -617,7 +630,8 @@ AppShareHost FlutterScreenCapture::ApplicationShareHost(
     scoped_refptr<RTCDesktopCapturer> capturer;
     if (source.get() && !closing_) {
       capturer =
-          base_->desktop_device_->CreateDesktopCapturer(source, show_cursor);
+          base_->desktop_device_->CreateDesktopCapturerWithOptions(
+              source, CapturerOptionsFor(source, show_cursor));
     }
     if (capturer.get()) {
       capturer->RegisterDesktopCapturerObserver(observer_proxy_);
@@ -775,7 +789,8 @@ void FlutterScreenCapture::GetDisplayMedia(
         size_limit.value_or(FrameSize{}), fps);
   } else {
     desktop_capturer =
-        base_->desktop_device_->CreateDesktopCapturer(source, show_cursor);
+        base_->desktop_device_->CreateDesktopCapturerWithOptions(
+            source, CapturerOptionsFor(source, show_cursor));
     if (!desktop_capturer.get()) {
       result->Error("Bad Arguments", "CreateDesktopCapturer failed!");
       return;

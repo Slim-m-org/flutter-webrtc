@@ -74,6 +74,7 @@ add_executable(thread_tests
   serial_executor_test.cc
   request_coalescer_test.cc
   screen_pauses_test.cc
+  window_capture_options_test.cc
   trailing_throttle_test.cc
   audio_device_lookup_test.cc
   probe_memo_test.cc
