@@ -74,8 +74,9 @@ test('the output trails the input by a fixed delay and never runs dry', () => {
   assert.ok(Math.abs(height - 0.5) < 1e-4);
 });
 
-test('a gate that is off, or in low delay, adds the framing alone', () => {
-  assert.equal(impulseDelay({ gate: false }).delay, 448);
+test('low delay adds the framing alone, and without it the gate delays the same on or off', () => {
+  assert.equal(impulseDelay({ gate: false }).delay, 448 + 960);
+  assert.equal(impulseDelay({ gate: false, lowDelay: true }).delay, 448);
   assert.equal(impulseDelay({ gate: true, thresholdDb: -100, lowDelay: true }).delay, 448);
   assert.equal(impulseDelay({ gate: true, thresholdDb: -100 }).delay, 448 + 960);
 });

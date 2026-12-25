@@ -10,8 +10,8 @@ namespace flutter_webrtc_plugin {
 
 // A noise gate on the microphone, after echo cancellation and noise
 // suppression: frames quieter than the threshold go out as silence. The audio
-// leaves two frames late so the gate opens before a word starts, unless the
-// gate is off or low delay was asked for: then it leaves at once. It also
+// leaves two frames late so the gate opens before a word starts, unless
+// low delay was asked for: then it leaves at once. It also
 // meters the level of the frames it decides on, so the app can show it and
 // light the local speaking indicator without waiting for the SFU.
 class InputGate : public libwebrtc::RTCAudioProcessing::CustomProcessing {

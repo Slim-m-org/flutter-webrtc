@@ -111,13 +111,14 @@ TEST(gate_delays_the_audio_by_exactly_two_frames) {
   for (int n = 2; n < 6; ++n) CHECK(out[n] == in[n - 2]);
 }
 
-TEST(gate_that_is_off_or_in_low_delay_holds_nothing_back) {
+TEST(gate_holds_nothing_back_in_low_delay_only) {
   InputGate& gate = *InputGate::Instance();
-  CHECK(MeasuredDelayFrames(gate, false) == 0);
-  gate.ConfigureLowDelay(true);
-  CHECK(MeasuredDelayFrames(gate, true) == 0);
-  gate.ConfigureLowDelay(false);
-  CHECK(MeasuredDelayFrames(gate, true) == 2);
+  for (const bool enabled : {false, true}) {
+    CHECK(MeasuredDelayFrames(gate, enabled) == 2);
+    gate.ConfigureLowDelay(true);
+    CHECK(MeasuredDelayFrames(gate, enabled) == 0);
+    gate.ConfigureLowDelay(false);
+  }
 }
 
 TEST(gate_in_low_delay_still_silences_a_quiet_room) {

@@ -62,7 +62,7 @@ void InputGate::ResetState() {
   gain_ = enabled_.load() ? 0.0f : 1.0f;
   delay_.clear();
   delay_pos_ = 0;
-  held_back_ = enabled_.load() && !low_delay_.load();
+  held_back_ = !low_delay_.load();
   peak_db_.store(kFloorDb);
 }
 
@@ -142,16 +142,15 @@ void InputGate::ProcessWithSpeech(int num_frames, float* buffer,
     }
   }
   voice_.store(voice);
-  // With the gate off there is no opening to be early for.
-  const bool enabled = enabled_.load();
-  const bool held_back = enabled && !low_delay_.load();
+  // On or off, so toggling the gate never changes the delay.
+  const bool held_back = !low_delay_.load();
   Delay(num_frames, buffer, held_back);
   // The delayed frame is two frames older than the decision, so it stays
   // open while any of the frames it overlaps counted as voice.
   recent_voice_ = ((recent_voice_ << 1) | (voice ? 1u : 0u)) &
                   ((1u << (kLookaheadFrames + 1)) - 1);
   const bool want_open =
-      !enabled || (held_back ? recent_voice_ != 0 : voice);
+      !enabled_.load() || (held_back ? recent_voice_ != 0 : voice);
 
   const float target = want_open ? 1.0f : 0.0f;
   if (gain_ == target) {
