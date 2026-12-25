@@ -21,6 +21,7 @@ void ResetSharedState() {
   NoiseSuppressor::Instance()->ConfigureStrongest(false);
   NoiseSuppressor::Instance()->Configure(false);
   InputGate::Instance()->Configure(false, kDefaultThresholdDb);
+  InputGate::Instance()->ConfigureLowDelay(false);
   VoiceDynamics::Instance()->Configure(false);
   VoiceDynamics::Instance()->ConfigureLeveler(false);
   CaptureChain::Instance()->Initialize(kRate, 1);

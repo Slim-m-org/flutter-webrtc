@@ -26,6 +26,7 @@
                         [args[@"dynamics"] boolValue],
                         [args[@"levelAfterSuppression"] boolValue],
                         [args[@"strongNoiseSuppression"] boolValue]);
+  slimm_chain_set_low_delay([args[@"lowDelay"] boolValue]);
 }
 
 + (NSDictionary*)read {

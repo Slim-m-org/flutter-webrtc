@@ -55,7 +55,8 @@ public final class CaptureChainProcessing implements AudioProcessingAdapter.Exte
                 threshold instanceof Number ? ((Number) threshold).floatValue() : -50.0f,
                 Boolean.TRUE.equals(args.get("dynamics")),
                 Boolean.TRUE.equals(args.get("levelAfterSuppression")),
-                Boolean.TRUE.equals(args.get("strongNoiseSuppression")));
+                Boolean.TRUE.equals(args.get("strongNoiseSuppression")),
+                Boolean.TRUE.equals(args.get("lowDelay")));
     }
 
     /** The getInputGate reading; the level is the loudest frame since the last call. */
@@ -79,7 +80,7 @@ public final class CaptureChainProcessing implements AudioProcessingAdapter.Exte
 
     private static native void nativeConfigure(
             boolean gateEnabled, float thresholdDb, boolean dynamics,
-            boolean levelAfterSuppression, boolean strong);
+            boolean levelAfterSuppression, boolean strong, boolean lowDelay);
 
     private static native float[] nativeRead();
 }

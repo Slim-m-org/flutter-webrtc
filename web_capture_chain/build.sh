@@ -30,7 +30,7 @@ SOURCES=(
   third_party/rnnoise/src/rnnoise_data.c
   third_party/rnnoise/src/rnnoise_tables.c
 )
-EXPORTS=_slimm_chain_initialize,_slimm_chain_process,_slimm_chain_configure,_slimm_chain_take_peak_db,_slimm_chain_voice,_slimm_chain_dynamics,_slimm_chain_leveler_gain_db,_slimm_chain_strong_active,_slimm_chain_frame_buffer
+EXPORTS=_slimm_chain_initialize,_slimm_chain_process,_slimm_chain_configure,_slimm_chain_set_low_delay,_slimm_chain_take_peak_db,_slimm_chain_voice,_slimm_chain_dynamics,_slimm_chain_leveler_gain_db,_slimm_chain_strong_active,_slimm_chain_frame_buffer
 
 # -mavx lets rnnoise take its x86 vector path, which Emscripten lowers to wasm SIMD: about 1.2% of a core instead of 3%.
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e HOME=/tmp "$IMAGE" \

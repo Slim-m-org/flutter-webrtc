@@ -607,6 +607,7 @@ void FlutterWebRTC::HandleMethodCall(
     InputGate::Instance()->Configure(
         findBoolean(params, "enabled"),
         static_cast<float>(threshold.value_or(-50.0)));
+    InputGate::Instance()->ConfigureLowDelay(findBoolean(params, "lowDelay"));
     VoiceDynamics::Instance()->Configure(findBoolean(params, "dynamics"));
     VoiceDynamics::Instance()->ConfigureLeveler(
         findBoolean(params, "levelAfterSuppression"));
