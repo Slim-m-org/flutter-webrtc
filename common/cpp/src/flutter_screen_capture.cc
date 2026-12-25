@@ -339,9 +339,7 @@ bool FlutterScreenCapture::BuildDesktopSourcesList(const EncodableList& types,
       return false;
     }
 #ifdef __linux__
-    // Window capture is X11-only in libwebrtc and aborts the process without
-    // an X display, so a pure Wayland session lists no windows.
-    if (desktop_type == DesktopType::kWindow && !getenv("DISPLAY")) {
+    if (desktop_type == DesktopType::kWindow && !CanListWindows()) {
       continue;
     }
     // Without X or a Wayland display there is nothing to capture; libwebrtc
@@ -679,6 +677,11 @@ void FlutterScreenCapture::GetDisplayMedia(
     std::unique_ptr<MethodResultProxy> result) {
   PortalSessionGuard::Disarm();
   PortalStreamWatch::Arm();
+#ifdef __linux__
+  if (PrepareScreenSession() && CapturesThroughPortal()) {
+    PortalStreamWatch::Expect();
+  }
+#endif
   std::string source_id = "0";
   // DesktopType source_type = kScreen;
   double fps = 30.0;
@@ -876,7 +879,19 @@ void FlutterScreenCapture::GetDisplayMedia(
     };
   } else {
     scoped_refptr<MediaSource> shared = desktop_capturer->source();
-    if (shared.get() && shared->type() == kScreen) {
+    std::function<void(bool)> on_hidden;
+#ifdef __linux__
+    const bool pauses = shared.get() != nullptr;
+    if (pauses && shared->type() == kWindow) {
+      on_hidden = [observer = observer_proxy_, desktop_capturer](bool hidden) {
+        hidden ? observer->OnPaused(desktop_capturer)
+               : observer->OnStart(desktop_capturer);
+      };
+    }
+#else
+    const bool pauses = shared.get() && shared->type() == kScreen;
+#endif
+    if (pauses) {
       screen_pauses_.Add(desktop_capturer.get());
     }
     desktop_capturer->RegisterDesktopCapturerObserver(observer_proxy_);
@@ -899,7 +914,7 @@ void FlutterScreenCapture::GetDisplayMedia(
         base_->factory_->CreateVideoTrack(video_source,
                                           (uuid + "-capture").c_str());
     auto limiter = std::make_shared<ShareFrameLimiter>(
-        size_limit.value_or(FrameSize{}), fps);
+        size_limit.value_or(FrameSize{}), fps, std::move(on_hidden));
     track = limiter->Start(base_->factory_, capture_track, uuid);
     base_->track_releases_[uuid] = [limiter]() { limiter->Stop(); };
   }

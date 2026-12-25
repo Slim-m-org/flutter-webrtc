@@ -1,6 +1,9 @@
 #ifndef FLUTTER_WEBRTC_PLUGIN_FLUTTER_SHARE_FRAME_LIMIT_H_
 #define FLUTTER_WEBRTC_PLUGIN_FLUTTER_SHARE_FRAME_LIMIT_H_
 
+#include <functional>
+#include <utility>
+
 #include "flutter_frame_fit.h"
 #include "flutter_frame_rate_gate.h"
 #include "flutter_webrtc_base.h"
@@ -19,13 +22,19 @@ namespace flutter_webrtc_plugin {
 // The capturer truncates its interval to whole milliseconds and so runs a
 // little above the share's rate (see CapturerRate), so the frames above that
 // rate are dropped first, before they are scaled or copied.
+//
+// A minimized X11 window comes as frames of a single pixel. With `on_hidden`
+// those are not sent, so viewers keep the last picture, and it is told when
+// they begin and when the picture is back.
 class ShareFrameLimiter
     : public RTCVideoRenderer<scoped_refptr<RTCVideoFrame>> {
  public:
   // A zero side of `size` is unbounded; a `max_fps` of zero or less lets every
   // frame through.
-  ShareFrameLimiter(FrameSize size, double max_fps)
-      : fitter_(size), gate_(max_fps) {}
+  ShareFrameLimiter(FrameSize size,
+                    double max_fps,
+                    std::function<void(bool hidden)> on_hidden = nullptr)
+      : fitter_(size), gate_(max_fps), on_hidden_(std::move(on_hidden)) {}
 
   // Reads `capture_track` and returns the track to publish in its place, with
   // `track_id`. Call `Stop` when that track is disposed.
@@ -43,6 +52,8 @@ class ShareFrameLimiter
  private:
   FrameFitter fitter_;
   FrameRateGate gate_;
+  std::function<void(bool hidden)> on_hidden_;
+  bool hidden_ = false;
   scoped_refptr<RTCVideoTrack> capture_track_;
   scoped_refptr<RTCVideoSource> output_source_;
 };

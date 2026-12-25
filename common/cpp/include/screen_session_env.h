@@ -2,6 +2,7 @@
 #define FLUTTER_WEBRTC_SCREEN_SESSION_ENV_H_
 
 #include <cstdlib>
+#include <cstring>
 
 namespace flutter_webrtc_plugin {
 
@@ -20,6 +21,22 @@ inline bool PrepareScreenSession() {
   }
   setenv("XDG_SESSION_TYPE", "wayland", 1);
   return true;
+}
+
+// Whether libwebrtc captures through the xdg-desktop-portal here, by the same
+// rule as its DesktopCapturer::IsRunningUnderWayland. Call it after
+// PrepareScreenSession, which can change the answer.
+inline bool CapturesThroughPortal() {
+  const char* type = std::getenv("XDG_SESSION_TYPE");
+  return type && std::strncmp(type, "wayland", 7) == 0 &&
+         std::getenv("WAYLAND_DISPLAY") != nullptr;
+}
+
+// Whether windows can be listed. libwebrtc's window capturer is X11 only: with
+// the portal, or without an X display, there is none, and the process aborts.
+inline bool CanListWindows() {
+  const char* display = std::getenv("DISPLAY");
+  return display && *display && !CapturesThroughPortal();
 }
 
 }  // namespace flutter_webrtc_plugin
