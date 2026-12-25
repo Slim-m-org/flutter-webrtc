@@ -38,6 +38,10 @@ void slimm_chain_configure(int gate_enabled, float threshold_db, int dynamics,
   NoiseSuppressor::Instance()->Configure(strong_noise_suppression != 0);
 }
 
+void slimm_chain_set_low_delay(int low_delay) {
+  InputGate::Instance()->ConfigureLowDelay(low_delay != 0);
+}
+
 float slimm_chain_take_peak_db(void) {
   return InputGate::Instance()->TakePeakDb();
 }

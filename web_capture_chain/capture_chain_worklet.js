@@ -36,6 +36,7 @@ class SlimmCaptureChain extends AudioWorkletProcessor {
         message.levelAfterSuppression ? 1 : 0,
         message.strongNoiseSuppression ? 1 : 0,
       );
+      chain.slimm_chain_set_low_delay(message.lowDelay ? 1 : 0);
     } else if (message.type === 'read') {
       this.port.postMessage({
         type: 'reading',

@@ -1,6 +1,7 @@
 #ifndef _USE_MATH_DEFINES
 #define _USE_MATH_DEFINES
 #endif
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -51,8 +52,8 @@ void Prepare(InputGate& gate, bool enabled) {
 }
 
 // How many frames the gate holds the audio back, measured with a step.
-int MeasuredDelayFrames(InputGate& gate) {
-  Prepare(gate, false);
+int MeasuredDelayFrames(InputGate& gate, bool enabled) {
+  Prepare(gate, enabled);
   for (int n = 0; n < 10; ++n) {
     std::vector<float> f(kFrame, n == 0 ? 1000.0f : 0.0f);
     gate.ProcessWithSpeech(kFrame, f.data(), -1.0f);
@@ -65,7 +66,7 @@ int MeasuredDelayFrames(InputGate& gate) {
 
 TEST(gate_lookahead_keeps_a_soft_onset_before_the_vowel) {
   InputGate& gate = *InputGate::Instance();
-  const int delay = MeasuredDelayFrames(gate);
+  const int delay = MeasuredDelayFrames(gate, true);
   Prepare(gate, true);
   unsigned seed = 1;
   std::vector<std::vector<float>> in, out;
@@ -97,10 +98,10 @@ TEST(gate_lookahead_keeps_a_soft_onset_before_the_vowel) {
 
 TEST(gate_delays_the_audio_by_exactly_two_frames) {
   InputGate& gate = *InputGate::Instance();
-  Prepare(gate, false);
+  Prepare(gate, true);
   std::vector<std::vector<float>> in, out;
   for (int n = 0; n < 6; ++n) {
-    std::vector<float> f(kFrame, static_cast<float>(100 * (n + 1)));
+    std::vector<float> f(kFrame, static_cast<float>(1000 * (n + 1)));
     in.push_back(f);
     gate.ProcessWithSpeech(kFrame, f.data(), -1.0f);
     out.push_back(f);
@@ -108,6 +109,63 @@ TEST(gate_delays_the_audio_by_exactly_two_frames) {
   CHECK(Energy(out[0]) == 0.0);
   CHECK(Energy(out[1]) == 0.0);
   for (int n = 2; n < 6; ++n) CHECK(out[n] == in[n - 2]);
+}
+
+TEST(gate_that_is_off_or_in_low_delay_holds_nothing_back) {
+  InputGate& gate = *InputGate::Instance();
+  CHECK(MeasuredDelayFrames(gate, false) == 0);
+  gate.ConfigureLowDelay(true);
+  CHECK(MeasuredDelayFrames(gate, true) == 0);
+  gate.ConfigureLowDelay(false);
+  CHECK(MeasuredDelayFrames(gate, true) == 2);
+}
+
+TEST(gate_in_low_delay_still_silences_a_quiet_room) {
+  InputGate& gate = *InputGate::Instance();
+  gate.ConfigureLowDelay(true);
+  Prepare(gate, true);
+  unsigned seed = 7;
+  std::vector<float> loud = Tone(-25.0f);
+  const std::vector<float> wanted = loud;
+  gate.ProcessWithSpeech(kFrame, loud.data(), -1.0f);
+  CHECK(Energy(loud) > 0.5 * Energy(wanted));
+  double last = 1.0;
+  for (int i = 0; i < 60; ++i) {
+    std::vector<float> f = Noise(-70.0f, &seed);
+    gate.ProcessWithSpeech(kFrame, f.data(), -1.0f);
+    last = Energy(f);
+  }
+  CHECK(last == 0.0);
+}
+
+TEST(gate_switches_low_delay_mid_speech_without_a_click_or_a_gap) {
+  InputGate& gate = *InputGate::Instance();
+  Prepare(gate, true);
+  // 230 Hz, so 20 ms is not a whole number of periods and a hard switch would step.
+  constexpr double kHz = 230.0;
+  const float amplitude = 8000.0f;
+  float previous = 0.0f;
+  float largest = 0.0f;
+  double quietest = 1e18;
+  for (int n = 0; n < 60; ++n) {
+    if (n == 20) gate.ConfigureLowDelay(true);
+    if (n == 40) gate.ConfigureLowDelay(false);
+    std::vector<float> f(kFrame);
+    for (int i = 0; i < kFrame; ++i) {
+      f[i] = amplitude * static_cast<float>(
+                             std::sin(2.0 * M_PI * kHz * (n * kFrame + i) / kRate));
+    }
+    gate.ProcessWithSpeech(kFrame, f.data(), -1.0f);
+    for (float v : f) {
+      if (n >= 5) largest = std::max(largest, std::fabs(v - previous));
+      previous = v;
+    }
+    if (n >= 5) quietest = std::min(quietest, Energy(f));
+  }
+  const float slope = static_cast<float>(2.0 * M_PI * kHz / kRate) * amplitude;
+  std::printf("  largest step %.0f against %.0f in the tone itself\n", largest, slope);
+  CHECK(largest < 1.3f * slope);
+  CHECK(quietest > 0.0);
 }
 
 TEST(gate_restart_does_not_replay_the_old_delay_line) {

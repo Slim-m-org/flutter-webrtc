@@ -91,10 +91,12 @@ JNIEXPORT void JNICALL CHAIN_JNI(nativeProcess)(JNIEnv* env, jclass,
 
 JNIEXPORT void JNICALL CHAIN_JNI(nativeConfigure)(
     JNIEnv*, jclass, jboolean gate_enabled, jfloat threshold_db,
-    jboolean dynamics, jboolean level_after_suppression, jboolean strong) {
+    jboolean dynamics, jboolean level_after_suppression, jboolean strong,
+    jboolean low_delay) {
   g_gate_enabled.store(gate_enabled != JNI_FALSE);
   slimm_chain_configure(gate_enabled, threshold_db, dynamics,
                         level_after_suppression, strong);
+  slimm_chain_set_low_delay(low_delay);
   // Automatic sensitivity moves the threshold often, so only the stages are logged.
   const int stages = flutter_webrtc_plugin::ChainStageMask(
       gate_enabled, strong, dynamics, level_after_suppression);

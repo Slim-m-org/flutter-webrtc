@@ -24,10 +24,10 @@ function processorAt(rate) {
   return new Processor({ processorOptions: { wasm } });
 }
 
-function configure(p, { gate, strong = false, thresholdDb = -50 }) {
+function configure(p, { gate, strong = false, thresholdDb = -50, lowDelay = false }) {
   p.onMessage({
     type: 'configure', enabled: gate, thresholdDb, dynamics: false,
-    levelAfterSuppression: false, strongNoiseSuppression: strong,
+    levelAfterSuppression: false, strongNoiseSuppression: strong, lowDelay,
   });
 }
 
@@ -58,15 +58,26 @@ test('an open gate passes a tone through at its level', () => {
   assert.ok(Math.abs(rms(out.subarray(48000)) - 0.1 / Math.SQRT2) < 0.005);
 });
 
-test('the output trails the input by a fixed delay and never runs dry', () => {
+function impulseDelay(options) {
   const p = processorAt(48000);
-  configure(p, { gate: false });
+  configure(p, options);
   const impulseAt = 10000;
   const out = run(p, 200, (t) => (t === impulseAt ? 0.5 : 0));
   const peak = out.reduce((best, v, i) => (Math.abs(v) > Math.abs(out[best]) ? i : best), 0);
+  return { delay: peak - impulseAt, height: out[peak] };
+}
+
+test('the output trails the input by a fixed delay and never runs dry', () => {
   // 448 samples of worklet framing plus the gate's 960 sample (20 ms) lookahead.
-  assert.equal(peak - impulseAt, 448 + 960);
-  assert.ok(Math.abs(out[peak] - 0.5) < 1e-4);
+  const { delay, height } = impulseDelay({ gate: true, thresholdDb: -100 });
+  assert.equal(delay, 448 + 960);
+  assert.ok(Math.abs(height - 0.5) < 1e-4);
+});
+
+test('a gate that is off, or in low delay, adds the framing alone', () => {
+  assert.equal(impulseDelay({ gate: false }).delay, 448);
+  assert.equal(impulseDelay({ gate: true, thresholdDb: -100, lowDelay: true }).delay, 448);
+  assert.equal(impulseDelay({ gate: true, thresholdDb: -100 }).delay, 448 + 960);
 });
 
 test('a closed gate sends silence below the threshold and reports the level', () => {

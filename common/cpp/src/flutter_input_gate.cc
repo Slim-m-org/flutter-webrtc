@@ -62,19 +62,29 @@ void InputGate::ResetState() {
   gain_ = enabled_.load() ? 0.0f : 1.0f;
   delay_.clear();
   delay_pos_ = 0;
+  held_back_ = enabled_.load() && !low_delay_.load();
   peak_db_.store(kFloorDb);
 }
 
-void InputGate::Delay(int num_frames, float* buffer) {
+void InputGate::Delay(int num_frames, float* buffer, bool held_back) {
   const size_t size = static_cast<size_t>(num_frames) * kLookaheadFrames;
   if (delay_.size() != size) {
     delay_.assign(size, 0.0f);
     delay_pos_ = 0;
   }
+  // The line is fed either way, so a switch has the audio it blends with.
+  float late = held_back_ ? 1.0f : 0.0f;
+  const float step =
+      ((held_back ? 1.0f : 0.0f) - late) / static_cast<float>(num_frames);
   for (int i = 0; i < num_frames; ++i) {
-    std::swap(buffer[i], delay_[delay_pos_]);
+    const float now = buffer[i];
+    late += step;
+    buffer[i] = step == 0.0f ? (held_back ? delay_[delay_pos_] : now)
+                             : now + (delay_[delay_pos_] - now) * late;
+    delay_[delay_pos_] = now;
     if (++delay_pos_ == size) delay_pos_ = 0;
   }
+  held_back_ = held_back;
 }
 
 void InputGate::Process(int /*num_bands*/, int num_frames, int /*buffer_size*/,
@@ -132,12 +142,16 @@ void InputGate::ProcessWithSpeech(int num_frames, float* buffer,
     }
   }
   voice_.store(voice);
-  Delay(num_frames, buffer);
+  // With the gate off there is no opening to be early for.
+  const bool enabled = enabled_.load();
+  const bool held_back = enabled && !low_delay_.load();
+  Delay(num_frames, buffer, held_back);
   // The delayed frame is two frames older than the decision, so it stays
   // open while any of the frames it overlaps counted as voice.
   recent_voice_ = ((recent_voice_ << 1) | (voice ? 1u : 0u)) &
                   ((1u << (kLookaheadFrames + 1)) - 1);
-  const bool want_open = recent_voice_ != 0 || !enabled_.load();
+  const bool want_open =
+      !enabled || (held_back ? recent_voice_ != 0 : voice);
 
   const float target = want_open ? 1.0f : 0.0f;
   if (gain_ == target) {

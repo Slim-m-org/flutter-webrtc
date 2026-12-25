@@ -24,6 +24,9 @@ void slimm_chain_configure(int gate_enabled, float threshold_db, int dynamics,
                            int level_after_suppression,
                            int strong_noise_suppression);
 
+// `setInputGate`'s lowDelay: the gate stops holding the audio back 20 ms.
+void slimm_chain_set_low_delay(int low_delay);
+
 // `getInputGate`'s fields. The peak is the loudest frame since the last call
 // and resets, so only one caller may poll it.
 float slimm_chain_take_peak_db(void);
