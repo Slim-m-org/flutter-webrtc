@@ -153,6 +153,18 @@ if(TARGET PkgConfig::GIO)
     "${ROOT}/common/cpp/include"
   )
   target_link_libraries(portal_guard_tests PRIVATE PkgConfig::GIO Threads::Threads)
+
+  add_executable(portal_watch_tests
+    portal_stream_watch_test.cc
+    check_registry.cc
+    "${ROOT}/linux/portal_stream_watch.cc"
+  )
+  target_compile_definitions(portal_watch_tests PRIVATE FLUTTER_WEBRTC_PORTAL_GUARD)
+  target_include_directories(portal_watch_tests PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}"
+    "${ROOT}/common/cpp/include"
+  )
+  target_link_libraries(portal_watch_tests PRIVATE PkgConfig::GIO Threads::Threads)
 endif()
 
 # The video renderer and the Linux texture registrar over a fake engine. No libwebrtc download and
@@ -215,6 +227,7 @@ add_test(NAME native_tests COMMAND native_tests ${_strict_flag})
 add_test(NAME thread_tests COMMAND thread_tests ${_strict_flag})
 if(TARGET portal_guard_tests)
   add_test(NAME portal_guard_tests COMMAND portal_guard_tests ${_strict_flag})
+  add_test(NAME portal_watch_tests COMMAND portal_watch_tests ${_strict_flag})
 endif()
 if(TARGET renderer_tests)
   add_test(NAME renderer_tests COMMAND renderer_tests ${_strict_flag})

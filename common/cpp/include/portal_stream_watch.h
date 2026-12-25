@@ -14,24 +14,38 @@ struct PortalStreamGeometry {
   int height;
 };
 
-// libwebrtc reads the ScreenCast portal's Start reply itself and keeps only
-// the PipeWire node, so which monitor was picked never reaches the app. The
-// reply also carries that monitor's position and size; this watches the
-// session bus for it. Arm() installs the watch before libwebrtc opens a
-// session, which it does while listing screens; each new session forgets
-// the last answer, and Last() answers once the portal has replied for a
-// monitor share. Only the Linux build (which defines
-// FLUTTER_WEBRTC_PORTAL_GUARD) does anything.
+// How far the chooser of the share asked for last has come.
+enum class PortalChoice { kNotAsked, kWaiting, kMonitor, kWindow };
+
+// libwebrtc talks to the ScreenCast portal itself, asks it for monitors only
+// and keeps nothing of the answer but the PipeWire node. This sits on the
+// session bus between the two.
+//
+// On the way out it widens the request to windows, where the portal's
+// AvailableSourceTypes has them, and takes the restore token and the persist
+// mode out: every share the user asks for is a choice of its own, so a token
+// must never answer the chooser with what an earlier share showed.
+//
+// On the way in it keeps what was picked: a monitor or a window, and a
+// monitor's position and size. The portal gives a window no position.
+//
+// Arm() installs it before libwebrtc opens a session. Expect() starts a new
+// answer for the capturer about to be started. Only the Linux build (which
+// defines FLUTTER_WEBRTC_PORTAL_GUARD) does anything.
 #ifdef FLUTTER_WEBRTC_PORTAL_GUARD
 class PortalStreamWatch {
  public:
   static void Arm();
+  static void Expect();
+  static PortalChoice Choice();
   static std::optional<PortalStreamGeometry> Last();
 };
 #else
 class PortalStreamWatch {
  public:
   static void Arm() {}
+  static void Expect() {}
+  static PortalChoice Choice() { return PortalChoice::kNotAsked; }
   static std::optional<PortalStreamGeometry> Last() { return std::nullopt; }
 };
 #endif

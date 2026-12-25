@@ -22,11 +22,22 @@ void ShareFrameLimiter::Stop() {
     // Returns once the capture thread has left OnFrame.
     capture_track_->RemoveRenderer(this);
   }
+  on_hidden_ = nullptr;
   capture_track_ = nullptr;
   output_source_ = nullptr;
 }
 
 void ShareFrameLimiter::OnFrame(scoped_refptr<RTCVideoFrame> frame) {
+  if (on_hidden_) {
+    const bool hidden = frame->width() <= 1 && frame->height() <= 1;
+    if (hidden != hidden_) {
+      hidden_ = hidden;
+      on_hidden_(hidden);
+    }
+    if (hidden) {
+      return;
+    }
+  }
   const auto now = std::chrono::steady_clock::now().time_since_epoch();
   if (!gate_.Admit(
           std::chrono::duration_cast<std::chrono::microseconds>(now).count())) {
