@@ -380,6 +380,7 @@ void FlutterPeerConnection::CreateRTCPeerConnection(
   scoped_refptr<RTCPeerConnection> pc =
       base_->factory_->Create(base_->configuration_, constraints);
   base_->peerconnections_[uuid] = pc;
+  gates_[pc.get()] = std::make_shared<ClosingGate>();
 
   std::string event_channel = "FlutterWebRTC/peerConnectionEvent" + uuid;
 
@@ -401,7 +402,8 @@ void FlutterPeerConnection::RTCPeerConnectionClose(
     std::unique_ptr<MethodResultProxy> result) {
   auto it2 = base_->peerconnections_.find(uuid);
   if (it2 != base_->peerconnections_.end()) {
-    it2->second->Close();
+    CloseConnection(it2->second.get());
+    gates_.erase(it2->second.get());
     base_->peerconnections_.erase(it2);
   }
 
@@ -416,13 +418,17 @@ void FlutterPeerConnection::RTCPeerConnectionDispose(
   if (it != base_->peerconnection_observers_.end()) {
     // Close() can still deliver OnRemoveStream callbacks. Keep the observer
     // alive until native teardown completes, then detach it before deletion.
-    pc->Close();
+    CloseConnection(pc);
     pc->DeRegisterRTCPeerConnectionObserver();
     base_->peerconnection_observers_.erase(it);
   }
 
   // Leave the connection map entry for a subsequent peerConnectionClose call.
   result->Success();
+}
+
+void FlutterPeerConnection::CloseConnection(RTCPeerConnection* pc) {
+  gates_.at(pc)->CloseWith([pc] { pc->Close(); });
 }
 
 void FlutterPeerConnection::CreateOffer(
@@ -1083,6 +1089,9 @@ class StatsReply {
   explicit StatsReply(std::vector<std::shared_ptr<MethodResultProxy>> waiters)
       : waiters_(std::move(waiters)) {}
 
+  // A connection that closes drops its collections without a word.
+  ~StatsReply() { Error("GetStats", "The connection is closed"); }
+
   void Success(const EncodableValue& stats) {
     for (auto& waiter : waiters_) {
       waiter->Success(stats);
@@ -1188,9 +1197,11 @@ void FlutterPeerConnection::GetStats(
     return;
   }
   scoped_refptr<RTCPeerConnection> pc_ref(pc);
-  stats_executor_.Post([this, key, pc_ref, track_id, mid, has_track]() {
+  stats_executor_.Post([this, key, pc_ref, track_id, mid, has_track,
+                        gate = gates_.at(pc)]() {
     auto reply = std::make_shared<StatsReply>(stats_requests_.Take(key));
-    CollectStats(pc_ref, track_id, mid, has_track, reply);
+    gate->RunIfOpen(
+        [&] { CollectStats(pc_ref, track_id, mid, has_track, reply); });
   });
 }
 

@@ -22,6 +22,14 @@ void main() {
     });
   });
 
+  testWidgets('connections that end while their statistics are read',
+      (tester) async {
+    await tester.runAsync(() async {
+      final (asked, answered, _) = await endConnectionsWhileReadingStatistics();
+      expect(answered, asked);
+    });
+  });
+
   // Needs a microphone and, on Android, the permission for it.
   testWidgets('a track that was removed and added again has its own statistics',
       (tester) async {

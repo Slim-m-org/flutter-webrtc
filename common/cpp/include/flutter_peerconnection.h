@@ -6,6 +6,7 @@
 
 #include "flutter_common.h"
 #include "flutter_webrtc_base.h"
+#include "closing_gate.h"
 #include "locked_map.h"
 #include "remote_tracks.h"
 #include "request_coalescer.h"
@@ -220,7 +221,12 @@ class FlutterPeerConnection {
                    std::unique_ptr<MethodResultProxy> result);
 
  private:
+  /// Closes [pc] once no statistics are being read from it.
+  void CloseConnection(RTCPeerConnection* pc);
+
   FlutterWebRTCBase* base_;
+  // One per connection in `base_->peerconnections_`, on the platform thread.
+  std::map<RTCPeerConnection*, std::shared_ptr<ClosingGate>> gates_;
 
   using StatsKey = std::tuple<RTCPeerConnection*, std::string, std::string>;
   RequestCoalescer<StatsKey, std::shared_ptr<MethodResultProxy>> stats_requests_;

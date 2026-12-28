@@ -62,6 +62,57 @@ Future<int> turnTransceiversAfterAListing({int rounds = 20}) async {
   }
 }
 
+/// Ends connections while statistics are read from them. Returns how many
+/// readings were asked for, how many got an answer, good or bad, and the
+/// longest time it took to end two connections.
+Future<(int, int, Duration)> endConnectionsWhileReadingStatistics(
+    {int rounds = 10, int tracks = 4, int passes = 3}) async {
+  var asked = 0;
+  var answered = 0;
+  var slowest = Duration.zero;
+  final answers = <Future<void>>[];
+  void ask(Future<Object?> Function() read) {
+    asked++;
+    answers.add(read().then((_) {}, onError: (_) {}).then((_) {
+      answered++;
+    }));
+  }
+
+  for (var round = 0; round < rounds; round++) {
+    final sender = await createPeerConnection(_config);
+    final receiver = await createPeerConnection(_config);
+    final receivers = <RTCRtpReceiver>[];
+    receiver.onTrack = (event) => receivers.add(event.receiver!);
+    for (var track = 0; track < tracks; track++) {
+      await _addSender(sender);
+    }
+    final offer = await sender.createOffer();
+    await sender.setLocalDescription(offer);
+    await receiver.setRemoteDescription(offer);
+    final answer = await receiver.createAnswer();
+    await receiver.setLocalDescription(answer);
+    await sender.setRemoteDescription(answer);
+    // Every other round ends in the middle of a reading, not before the first.
+    for (var pass = 0; pass < passes; pass++) {
+      for (final one in receivers) {
+        ask(one.getStats);
+      }
+      ask(receiver.getStats);
+      ask(sender.getStats);
+      if (round.isOdd) await Future<void>.delayed(Duration.zero);
+    }
+    final clock = Stopwatch()..start();
+    await Future.wait([sender.dispose(), receiver.close()]);
+    if (clock.elapsed > slowest) slowest = clock.elapsed;
+    for (final one in receivers) {
+      if (passes > 0) ask(one.getStats);
+    }
+    await Future.wait([sender.close(), receiver.dispose()]);
+  }
+  await Future.wait(answers).timeout(_patience, onTimeout: () => []);
+  return (asked, answered, slowest);
+}
+
 /// Removes an incoming audio track and adds it again in a new media section, as
 /// a server may on a new subscription. Returns by how much the packet counter in
 /// its statistics grows in a second, before and after; needs a microphone.
