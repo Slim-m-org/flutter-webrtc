@@ -41,6 +41,27 @@ Future<int> addTracksWhileListingTransceivers({int rounds = 4}) async {
   }
 }
 
+/// Lists the transceivers between adding one and turning it, as anything in the
+/// app may. Returns how often the added one could no longer be turned.
+Future<int> turnTransceiversAfterAListing({int rounds = 20}) async {
+  final pc = await createPeerConnection(_config);
+  try {
+    for (var round = 0; round < rounds; round++) {
+      final added = await _addSender(pc);
+      await pc.getTransceivers();
+      try {
+        await added.setDirection(TransceiverDirection.Inactive);
+      } catch (_) {
+        // Then the offer still sends it.
+      }
+    }
+    final offer = await pc.createOffer();
+    return rounds - 'a=inactive'.allMatches(offer.sdp!).length;
+  } finally {
+    await pc.dispose();
+  }
+}
+
 /// Removes an incoming audio track and adds it again in a new media section, as
 /// a server may on a new subscription. Returns by how much the packet counter in
 /// its statistics grows in a second, before and after; needs a microphone.

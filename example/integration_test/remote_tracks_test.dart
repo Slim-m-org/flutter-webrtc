@@ -15,6 +15,13 @@ void main() {
     });
   });
 
+  testWidgets('a transceiver is found after others were listed',
+      (tester) async {
+    await tester.runAsync(() async {
+      expect(await turnTransceiversAfterAListing(), 0);
+    });
+  });
+
   // Needs a microphone and, on Android, the permission for it.
   testWidgets('a track that was removed and added again has its own statistics',
       (tester) async {
