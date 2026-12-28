@@ -64,6 +64,41 @@
                            OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+- (NSMutableDictionary<NSString*, RTCRtpTransceiver*>*)receivingTransceivers {
+  return objc_getAssociatedObject(self, _cmd);
+}
+
+- (void)setReceivingTransceivers:
+    (NSMutableDictionary<NSString*, RTCRtpTransceiver*>*)receivingTransceivers {
+  objc_setAssociatedObject(self, @selector(receivingTransceivers), receivingTransceivers,
+                           OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (void)rememberReceivingTransceiver:(RTCRtpTransceiver*)transceiver {
+  NSString* receiverId = transceiver.receiver.receiverId;
+  if (receiverId == nil) {
+    return;
+  }
+  NSMutableDictionary<NSString*, RTCRtpTransceiver*>* transceivers = self.receivingTransceivers;
+  @synchronized(transceivers) {
+    transceivers[receiverId] = transceiver;
+  }
+}
+
+- (RTCRtpTransceiver*)receivingTransceiverForReceiverId:(NSString*)receiverId {
+  NSMutableDictionary<NSString*, RTCRtpTransceiver*>* transceivers = self.receivingTransceivers;
+  @synchronized(transceivers) {
+    return transceivers[receiverId];
+  }
+}
+
+- (void)forgetReceivingTransceivers {
+  NSMutableDictionary<NSString*, RTCRtpTransceiver*>* transceivers = self.receivingTransceivers;
+  @synchronized(transceivers) {
+    [transceivers removeAllObjects];
+  }
+}
+
 - (NSMutableDictionary<NSString*, RTCMediaStreamTrack*>*)remoteTracks {
   return objc_getAssociatedObject(self, _cmd);
 }
@@ -188,6 +223,7 @@
   // Clean up peerConnection's streams and tracks
   [peerConnection.remoteStreams removeAllObjects];
   [peerConnection.remoteTracks removeAllObjects];
+  [peerConnection forgetReceivingTransceivers];
 
   // Clean up peerConnection's dataChannels.
   NSMutableDictionary<NSString*, RTCDataChannel*>* dataChannels = peerConnection.dataChannels;
@@ -200,21 +236,20 @@
 }
 
 - (void)peerConnectionGetStatsForTrackId:(nonnull NSString*)trackID
+                                     mid:(nullable NSString*)mid
                           peerConnection:(nonnull RTCPeerConnection*)peerConnection
                                   result:(nonnull FlutterResult)result {
   RTCRtpSender* sender = nil;
-  RTCRtpReceiver* receiver = nil;
+  RTCRtpReceiver* receiver = [self getRtpReceiverOfSection:peerConnection mid:mid];
 
-  for (RTCRtpSender* s in peerConnection.senders) {
-    if (s.track != nil && [s.track.trackId isEqualToString:trackID]) {
-      sender = s;
+  if (receiver == nil) {
+    for (RTCRtpSender* s in peerConnection.senders) {
+      if (s.track != nil && [s.track.trackId isEqualToString:trackID]) {
+        sender = s;
+      }
     }
-  }
-
-  for (RTCRtpReceiver* r in peerConnection.receivers) {
-    if (r.track != nil && [r.track.trackId isEqualToString:trackID]) {
-      receiver = r;
-    }
+    // WebRTC gives a remote track the id of its receiver.
+    receiver = [self getRtpReceiverById:peerConnection Id:trackID];
   }
 
   if (sender != nil) {
@@ -624,6 +659,8 @@
 
 - (void)peerConnection:(RTCPeerConnection*)peerConnection
     didStartReceivingOnTransceiver:(RTCRtpTransceiver*)transceiver {
+  // WebRTC calls didAddReceiver for the same receiver right after this.
+  [peerConnection rememberReceivingTransceiver:transceiver];
 }
 
 /** Called when a receiver and its track are created. */
@@ -646,11 +683,10 @@
     }];
 
     if (peerConnection.configuration.sdpSemantics == RTCSdpSemanticsUnifiedPlan) {
-      for (RTCRtpTransceiver* transceiver in peerConnection.transceivers) {
-        if (transceiver.receiver != nil &&
-            [transceiver.receiver.receiverId isEqualToString:rtpReceiver.receiverId]) {
-          [event setValue:[self transceiverToMap:transceiver] forKey:@"transceiver"];
-        }
+      RTCRtpTransceiver* transceiver =
+          [peerConnection receivingTransceiverForReceiverId:rtpReceiver.receiverId];
+      if (transceiver != nil) {
+        [event setValue:[self transceiverToMap:transceiver] forKey:@"transceiver"];
       }
     }
 

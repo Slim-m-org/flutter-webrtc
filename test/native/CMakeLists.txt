@@ -70,7 +70,10 @@ endif()
 
 # Apart from native_tests, which replaces operator new outside a sanitizer build.
 add_executable(thread_tests
+  closing_gate_test.cc
   locked_map_test.cc
+  pending_answer_test.cc
+  remote_tracks_test.cc
   serial_executor_test.cc
   request_coalescer_test.cc
   receiving_receiver_test.cc

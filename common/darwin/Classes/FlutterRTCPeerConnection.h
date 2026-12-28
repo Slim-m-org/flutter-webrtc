@@ -6,6 +6,10 @@
     NSMutableDictionary<NSString*, RTCMediaStream*>* remoteStreams;
 @property(nonatomic, strong, nonnull)
     NSMutableDictionary<NSString*, RTCMediaStreamTrack*>* remoteTracks;
+// The transceiver that last started receiving, by receiver id. WebRTC's thread
+// writes it and the platform thread reads it: only through the methods below.
+@property(nonatomic, strong, nonnull)
+    NSMutableDictionary<NSString*, RTCRtpTransceiver*>* receivingTransceivers;
 @property(nonatomic, strong, nonnull) NSString* flutterId;
 @property(nonatomic, strong, nullable) FlutterEventSink eventSink;
 @property(nonatomic, strong, nullable) FlutterEventChannel* eventChannel;
@@ -13,6 +17,10 @@
 // registered until it is disposed so that its event channel handler can be
 // released at that point.
 @property(nonatomic, assign) BOOL closedByPlugin;
+
+- (void)rememberReceivingTransceiver:(nonnull RTCRtpTransceiver*)transceiver;
+- (nullable RTCRtpTransceiver*)receivingTransceiverForReceiverId:(nonnull NSString*)receiverId;
+- (void)forgetReceivingTransceivers;
 @end
 
 @interface FlutterWebRTCPlugin (RTCPeerConnection)
@@ -41,6 +49,7 @@
                         result:(nonnull FlutterResult)result;
 
 - (void)peerConnectionGetStatsForTrackId:(nonnull NSString*)trackID
+                                     mid:(nullable NSString*)mid
                           peerConnection:(nonnull RTCPeerConnection*)peerConnection
                                   result:(nonnull FlutterResult)result;
 

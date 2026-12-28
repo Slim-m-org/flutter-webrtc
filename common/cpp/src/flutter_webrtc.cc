@@ -376,7 +376,7 @@ void FlutterWebRTC::HandleMethodCall(
       result->Error("getStatsFailed", "getStats() peerConnection is null");
       return;
     }
-    GetStats(track_id, pc, std::move(result));
+    GetStats(track_id, findString(params, "mid"), pc, std::move(result));
   } else if (method_call.method_name().compare("createDataChannel") == 0) {
     if (!method_call.arguments()) {
       result->Error("Bad Arguments", "Null constraints arguments received");
@@ -487,9 +487,8 @@ void FlutterWebRTC::HandleMethodCall(
     }
     const EncodableMap params =
         GetValue<EncodableMap>(*method_call.arguments());
-    const std::string track_id = findString(params, "trackId");
     const EncodableValue enable = findEncodableValue(params, "enabled");
-    RTCMediaTrack* track = MediaTrackForId(track_id);
+    auto track = MediaTrackForCall(params);
     if (track != nullptr) {
       track->set_enabled(GetValue<bool>(enable));
     }
@@ -542,10 +541,6 @@ void FlutterWebRTC::HandleMethodCall(
         GetValue<EncodableMap>(*method_call.arguments());
     const std::string peerConnectionId = findString(params, "peerConnectionId");
     RTCPeerConnection* pc = PeerConnectionForId(peerConnectionId);
-    if (pc == nullptr) {
-      result->Success();
-      return;
-    }
     RTCPeerConnectionDispose(pc, peerConnectionId, std::move(result));
   } else if (method_call.method_name().compare("createVideoRenderer") == 0) {
     CreateVideoRendererTexture(std::move(result));
@@ -684,7 +679,7 @@ void FlutterWebRTC::HandleMethodCall(
       return;
     }
 
-    RTCMediaTrack* track = MediaTrackForId(trackId);
+    auto track = MediaTrackForCall(params);
     if (nullptr == track) {
       result->Error("setVolume", "setVolume() Unable to find provided track");
       return;
@@ -697,8 +692,11 @@ void FlutterWebRTC::HandleMethodCall(
       return;
     }
 
-    if (!RenderMix::Instance()->SetGain(trackId, volume.value())) {
-      static_cast<RTCAudioTrack*>(track)->SetVolume(volume.value());
+    auto observer =
+        PeerConnectionObserversForId(findString(params, "peerConnectionId"));
+    if (!observer || !observer->SetVolume(findString(params, "mid"), trackId,
+                                          volume.value())) {
+      static_cast<RTCAudioTrack*>(track.get())->SetVolume(volume.value());
     }
 
     result->Success();

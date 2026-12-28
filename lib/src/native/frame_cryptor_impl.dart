@@ -181,6 +181,7 @@ class FrameCryptorFactoryImpl implements FrameCryptorFactory {
           'frameCryptorFactoryCreateFrameCryptor', <String, dynamic>{
         'peerConnectionId': nativeReceiver.peerConnectionId,
         'rtpReceiverId': nativeReceiver.receiverId,
+        if (nativeReceiver.mid != null) 'mid': nativeReceiver.mid,
         'participantId': participantId,
         'keyProviderId': keyProvider.id,
         'algorithm': algorithm.index,

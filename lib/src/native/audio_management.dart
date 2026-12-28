@@ -59,7 +59,9 @@ class NativeAudioManagement {
           'trackId': track.id,
           'volume': volume,
           'peerConnectionId':
-              track is MediaStreamTrackNative ? track.peerConnectionId : null
+              track is MediaStreamTrackNative ? track.peerConnectionId : null,
+          if (track is MediaStreamTrackNative && track.mid != null)
+            'mid': track.mid,
         });
       }
     }

@@ -254,10 +254,11 @@ class RTCPeerConnectionNative extends RTCPeerConnection {
             : null;
         onTrack?.call(RTCTrackEvent(
             receiver: RTCRtpReceiverNative.fromMap(map['receiver'],
-                peerConnectionId: _peerConnectionId),
+                peerConnectionId: _peerConnectionId, mid: transceiver?.mid),
             streams: streams,
-            track:
-                MediaStreamTrackNative.fromMap(map['track'], _peerConnectionId),
+            track: MediaStreamTrackNative.fromMap(
+                map['track'], _peerConnectionId,
+                mid: transceiver?.mid),
             transceiver: transceiver));
         break;
 
