@@ -73,6 +73,7 @@ add_executable(thread_tests
   locked_map_test.cc
   serial_executor_test.cc
   request_coalescer_test.cc
+  receiving_receiver_test.cc
   screen_pauses_test.cc
   window_capture_options_test.cc
   trailing_throttle_test.cc

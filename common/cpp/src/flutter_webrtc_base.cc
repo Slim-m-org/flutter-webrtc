@@ -1,5 +1,7 @@
 #include "flutter_webrtc_base.h"
 
+#include "receiving_receiver.h"
+
 #include "flutter_data_channel.h"
 #include "flutter_capture_chain.h"
 #include "flutter_render_limiter.h"
@@ -555,18 +557,20 @@ FlutterWebRTCBase::GetRtpSenderById(RTCPeerConnection* pc, std::string id) {
   return result;
 }
 
+libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver> ReceivingReceiverForId(
+    RTCPeerConnection* pc,
+    const std::string& id) {
+  return ReceivingReceiverForId(*pc, id, [](RTCRtpTransceiver& transceiver) {
+    const auto direction = transceiver.current_direction();
+    return direction == RTCRtpTransceiverDirection::kRecvOnly ||
+           direction == RTCRtpTransceiverDirection::kSendRecv;
+  });
+}
+
 libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver>
 FlutterWebRTCBase::GetRtpReceiverById(RTCPeerConnection* pc,
                                           std::string id) {
-  libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver> result;
-  auto receivers = pc->receivers();
-  for (scoped_refptr<RTCRtpReceiver> item : receivers.std_vector()) {
-    std::string itemId = item->id().std_string();
-    if (nullptr == result.get() && 0 == id.compare(itemId)) {
-      result = item;
-    }
-  }
-  return result;
+  return ReceivingReceiverForId(pc, id);
 }
 
 libwebrtc::scoped_refptr<libwebrtc::KeyProvider> FlutterWebRTCBase::GetKeyProviderForId(

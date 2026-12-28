@@ -1108,27 +1108,24 @@ static void CollectStats(scoped_refptr<RTCPeerConnection> pc,
                          std::shared_ptr<StatsReply> result_ptr) {
   if (has_track) {
     bool found = false;
-    auto receivers = pc->receivers();
-    for (auto receiver : receivers.std_vector()) {
-      auto receiver_track = receiver->track();
-      if (receiver_track && receiver_track->id().c_string() == track_id) {
-        found = true;
-        pc->GetStats(
-            receiver,
-            [result_ptr](const vector<scoped_refptr<MediaRTCStats>> reports) {
-              EncodableList list;
-              for (int i = 0; i < reports.size(); i++) {
-                list.push_back(EncodableValue(statsToMap(reports[i])));
-              }
-              EncodableMap params;
-              params[EncodableValue("stats")] = EncodableValue(list);
-              result_ptr->Success(EncodableValue(params));
-            },
-            [result_ptr](const char* error) {
-              result_ptr->Error("GetStats", error);
-            });
-        return;
-      }
+    // WebRTC gives a remote track the id of its receiver.
+    auto receiver = ReceivingReceiverForId(pc.get(), track_id);
+    if (receiver.get()) {
+      pc->GetStats(
+          receiver,
+          [result_ptr](const vector<scoped_refptr<MediaRTCStats>> reports) {
+            EncodableList list;
+            for (int i = 0; i < reports.size(); i++) {
+              list.push_back(EncodableValue(statsToMap(reports[i])));
+            }
+            EncodableMap params;
+            params[EncodableValue("stats")] = EncodableValue(list);
+            result_ptr->Success(EncodableValue(params));
+          },
+          [result_ptr](const char* error) {
+            result_ptr->Error("GetStats", error);
+          });
+      return;
     }
     auto senders = pc->senders();
     for (auto sender : senders.std_vector()) {

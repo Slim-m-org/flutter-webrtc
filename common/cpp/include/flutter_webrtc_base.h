@@ -34,6 +34,11 @@ class FlutterVideoRenderer;
 class FlutterRTCDataChannelObserver;
 class FlutterPeerConnectionObserver;
 
+/// The receiver with [id] that media arrives at now; see receiving_receiver.h.
+libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver> ReceivingReceiverForId(
+    RTCPeerConnection* pc,
+    const std::string& id);
+
 class FlutterWebRTCBase {
  public:
   friend class FlutterMediaStream;
