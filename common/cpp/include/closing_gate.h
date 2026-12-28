@@ -22,6 +22,9 @@ class ClosingGate {
     return true;
   }
 
+  /// For the thread that closes: no other can close it between this and a use.
+  bool IsClosed() const { return closed_; }
+
   /// Runs `closing` after the use under way; none starts from here on.
   template <typename Closing>
   void CloseWith(const Closing& closing) {

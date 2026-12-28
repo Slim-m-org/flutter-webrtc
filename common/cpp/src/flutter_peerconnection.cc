@@ -357,7 +357,9 @@ EncodableMap mediaStreamToMap(scoped_refptr<RTCMediaStream> stream,
 }
 
 FlutterPeerConnection::~FlutterPeerConnection() {
-  answering_->CloseWith([] {});
+  if (answering_) {
+    answering_->CloseWith([] {});
+  }
 }
 
 std::shared_ptr<FlutterPeerConnection::Answer> FlutterPeerConnection::AnswerFor(
@@ -653,17 +655,19 @@ RTCMediaType stringToMediaType(const std::string& mediaType) {
 
 void FlutterPeerConnection::RunAdding(RTCPeerConnection* pc,
                                       std::function<void()> add) {
-  auto use = [gate = gates_.at(pc), add = std::move(add)] {
-    gate->RunIfOpen(add);
-  };
 #ifdef _WIN32
   // The first audio track sets up the sender, Opus and the APM, about 600 ms.
   // The platform thread is the UI message loop here, so waiting for that there
   // froze the mouse on the first voice join. The order of calls is kept, and
   // LiveKit awaits the answer before it negotiates.
-  adding_executor_.Post(std::move(use));
+  adding_executor_.Post([gate = gates_.at(pc), add = std::move(add)] {
+    gate->RunIfOpen(add);
+  });
 #else
-  use();
+  // Without the lock, as answering can run other tasks on this thread.
+  if (!gates_.at(pc)->IsClosed()) {
+    add();
+  }
 #endif
 }
 

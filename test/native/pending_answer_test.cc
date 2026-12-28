@@ -1,5 +1,6 @@
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <future>
 #include <memory>
 #include <string>
@@ -20,12 +21,16 @@ using namespace std::chrono_literals;
 
 // Passes on every answer it is given, as the result of a call on Windows does.
 struct Call {
-  void Success() { answers.push_back("done"); }
+  void Success() {
+    if (meanwhile) meanwhile();
+    answers.push_back("done");
+  }
   void Success(const std::string& value) { answers.push_back(value); }
   void Error(const std::string& code, const std::string& message) {
     answers.push_back(code + ": " + message);
   }
   std::vector<std::string> answers;
+  std::function<void()> meanwhile;
 };
 
 using Answer = PendingAnswer<Call>;
@@ -68,6 +73,32 @@ TEST(PendingAnswer_SilentOnceThePluginGoes) {
     late.Success(std::string("reading"));
   }
   CHECK(call->answers.empty());
+}
+
+// The task runner on Linux runs waiting tasks while it takes an answer. The end
+// of a share with sound is one: it waits for the signaling thread, which may be
+// answering a reading of the statistics.
+TEST(PendingAnswer_OneAnswerCanWaitForAnother) {
+  SerialExecutor signaling;
+  for (int round = 0; round < 10; ++round) {
+    auto reading = std::make_shared<Call>();
+    auto adding = std::make_shared<Call>();
+    bool answered = false;
+    adding->meanwhile = [&] {
+      auto done = std::make_shared<std::promise<void>>();
+      auto statistics =
+          std::make_shared<Answer>("GetStats", Answer::Waiters{reading});
+      signaling.Post([done, statistics] {
+        statistics->Success(std::string("reading"));
+        done->set_value();
+      });
+      answered = done->get_future().wait_for(5s) == std::future_status::ready;
+    };
+    Answer("AddTransceiver", {adding}).Success();
+    CHECK(answered);
+    CHECK((reading->answers == Answers{"reading"}));
+    CHECK((adding->answers == Answers{"done"}));
+  }
 }
 
 // How a track is added on Windows: on a worker, while the app closes the call.

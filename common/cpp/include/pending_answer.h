@@ -19,11 +19,11 @@ class PendingAnswer {
  public:
   using Waiters = std::vector<std::shared_ptr<Result>>;
 
-  /// `answering` closes when the plugin goes; nobody listens after that, and
-  /// on Windows an answer would reach for an engine that is gone.
+  /// Nothing is answered once `answering` is closed. Its lock is held while
+  /// answering, so leave it out where an answer may wait for another thread.
   PendingAnswer(std::string call,
                 Waiters waiters,
-                std::shared_ptr<ClosingGate> answering)
+                std::shared_ptr<ClosingGate> answering = nullptr)
       : call_(std::move(call)),
         waiters_(std::move(waiters)),
         answering_(std::move(answering)) {}
@@ -46,11 +46,16 @@ class PendingAnswer {
   template <typename Answer>
   void Give(const Answer& answer) {
     const Waiters waiters = std::exchange(waiters_, {});
-    answering_->RunIfOpen([&] {
+    const auto answer_all = [&] {
       for (const auto& waiter : waiters) {
         answer(*waiter);
       }
-    });
+    };
+    if (answering_) {
+      answering_->RunIfOpen(answer_all);
+    } else {
+      answer_all();
+    }
   }
 
   const std::string call_;
