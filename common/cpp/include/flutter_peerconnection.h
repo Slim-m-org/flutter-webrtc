@@ -246,9 +246,16 @@ class FlutterPeerConnection {
   FlutterWebRTCBase* base_;
   // One per connection in `base_->peerconnections_`, on the platform thread.
   std::map<RTCPeerConnection*, std::shared_ptr<ClosingGate>> gates_;
-  // Shared, as WebRTC drops the last collections after this object is gone.
+#ifdef _WIN32
+  // An answer goes straight to the engine, which is gone when WebRTC drops the
+  // last collections. Shared, as this object is gone by then as well.
   const std::shared_ptr<ClosingGate> answering_ =
       std::make_shared<ClosingGate>();
+#else
+  // An answer goes through the task runner, which runs waiting tasks at once;
+  // one that waits for the signaling thread would freeze the app under a lock.
+  const std::shared_ptr<ClosingGate> answering_;
+#endif
 
   using StatsKey = std::tuple<RTCPeerConnection*, std::string, std::string>;
   RequestCoalescer<StatsKey, std::shared_ptr<MethodResultProxy>> stats_requests_;

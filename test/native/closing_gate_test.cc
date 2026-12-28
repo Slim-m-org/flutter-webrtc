@@ -16,7 +16,9 @@ TEST(ClosingGate_NothingRunsOnceClosed) {
   int uses = 0;
   int closes = 0;
   CHECK(gate.RunIfOpen([&] { ++uses; }));
+  CHECK(!gate.IsClosed());
   gate.CloseWith([&] { ++closes; });
+  CHECK(gate.IsClosed());
   CHECK(!gate.RunIfOpen([&] { ++uses; }));
   // A connection is disposed and then closed.
   gate.CloseWith([&] { ++closes; });
