@@ -47,6 +47,25 @@ auto ReceivingReceiverForId(PeerConnection& pc, const std::string& id) {
   return newest;
 }
 
+/// The receiver of the media section [mid], or the one that [id] stands for
+/// where the caller or the connection does not know the section. A receiver
+/// keeps its first id for life, also when its section carries another track
+/// later, so two that receive can share an id.
+template <typename PeerConnection>
+auto ReceiverForSection(PeerConnection& pc,
+                        const std::string& mid,
+                        const std::string& id) {
+  if (!mid.empty()) {
+    const auto transceivers = pc.transceivers().std_vector();
+    for (const auto& transceiver : transceivers) {
+      if (transceiver->mid().std_string() == mid) {
+        return transceiver->receiver();
+      }
+    }
+  }
+  return ReceivingReceiverForId(pc, id);
+}
+
 }  // namespace flutter_webrtc_plugin
 
 #endif  // FLUTTER_WEBRTC_RECEIVING_RECEIVER_H_

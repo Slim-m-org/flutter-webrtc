@@ -8,6 +8,7 @@
 
 namespace {
 
+using flutter_webrtc_plugin::ReceiverForSection;
 using flutter_webrtc_plugin::ReceivingReceiverForId;
 
 struct Text {
@@ -32,6 +33,8 @@ struct Transceiver {
   std::shared_ptr<Receiver> receives;
   Direction fired;
   Direction current;
+  std::string section;
+  Text mid() const { return {section}; }
   Direction fired_direction() const { return fired; }
   Direction current_direction() const { return current; }
   std::shared_ptr<Receiver> receiver() const { return receives; }
@@ -46,7 +49,8 @@ struct Connection {
                                 Direction current) {
     auto receiver = std::make_shared<Receiver>(Receiver{id});
     all.push_back(
-        std::make_shared<Transceiver>(Transceiver{receiver, fired, current}));
+        std::make_shared<Transceiver>(
+        Transceiver{receiver, fired, current, std::to_string(all.size())}));
     return receiver;
   }
 
@@ -111,6 +115,22 @@ TEST(ReceivingReceiver_ASingleMatchNeverReadsTheTransceivers) {
   CHECK(ReceivingReceiverForId(pc, "camera") == only);
   CHECK(ReceivingReceiverForId(pc, "other") == nullptr);
   CHECK(pc.transceiver_reads == 0);
+}
+
+TEST(ReceiverForSection_TwoThatReceiveWithOneIdAreToldApart) {
+  Connection pc;
+  auto someone_else = pc.Add("camera", Direction::kRecvOnly);
+  auto again = pc.Add("camera", Direction::kRecvOnly);
+  CHECK(ReceiverForSection(pc, "0", "camera") == someone_else);
+  CHECK(ReceiverForSection(pc, "1", "camera") == again);
+}
+
+TEST(ReceiverForSection_WithoutAKnownSectionTheIdDecides) {
+  Connection pc;
+  auto only = pc.Add("camera", Direction::kRecvOnly);
+  CHECK(ReceiverForSection(pc, "", "camera") == only);
+  CHECK(ReceiverForSection(pc, "7", "camera") == only);
+  CHECK(ReceiverForSection(pc, "7", "other") == nullptr);
 }
 
 }  // namespace

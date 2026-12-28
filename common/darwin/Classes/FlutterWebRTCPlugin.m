@@ -545,6 +545,7 @@ static void FlutterWebRTCApplyFieldTrials(void) {
 
     peerConnection.remoteStreams = [NSMutableDictionary new];
     peerConnection.remoteTracks = [NSMutableDictionary new];
+    peerConnection.receivingTransceivers = [NSMutableDictionary new];
     peerConnection.dataChannels = [NSMutableDictionary new];
 
     NSString* peerConnectionId = [[NSUUID UUID] UUIDString];
@@ -792,6 +793,7 @@ static void FlutterWebRTCApplyFieldTrials(void) {
     if (peerConnection) {
       if (trackId != nil && trackId != [NSNull null]) {
         return [self peerConnectionGetStatsForTrackId:trackId
+                                                  mid:argsMap[@"mid"]
                                        peerConnection:peerConnection
                                                result:result];
       } else {
@@ -994,6 +996,7 @@ static void FlutterWebRTCApplyFieldTrials(void) {
       // Clean up peerConnection's streams and tracks
       [peerConnection.remoteStreams removeAllObjects];
       [peerConnection.remoteTracks removeAllObjects];
+      [peerConnection forgetReceivingTransceivers];
 
       // Stop delivering data channel events. There is no need to close the
       // RTCDataChannel because it is owned by the RTCPeerConnection and the
@@ -2622,7 +2625,20 @@ static void FlutterWebRTCApplyFieldTrials(void) {
   return nil;
 }
 
+// A receiver keeps its first id for life, also when its section carries another
+// track later, so two receivers can share an id and only the section tells them apart.
+- (RTCRtpReceiver*)getRtpReceiverOfSection:(RTCPeerConnection*)peerConnection mid:(NSString*)mid {
+  if (![mid isKindOfClass:[NSString class]] || mid.length == 0) {
+    return nil;
+  }
+  return [self getRtpTransceiverById:peerConnection Id:mid].receiver;
+}
+
 - (RTCRtpReceiver*)getRtpReceiverById:(RTCPeerConnection*)peerConnection Id:(NSString*)Id {
+  RTCRtpReceiver* receiving = [peerConnection receivingTransceiverForReceiverId:Id].receiver;
+  if (receiving != nil) {
+    return receiving;
+  }
   for (RTCRtpReceiver* receiver in peerConnection.receivers) {
     if ([receiver.receiverId isEqualToString:Id]) {
       return receiver;

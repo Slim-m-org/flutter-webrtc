@@ -69,7 +69,7 @@ class RTCRtpTransceiverNative extends RTCRtpTransceiver {
         RTCRtpSenderNative.fromMap(map['sender'],
             peerConnectionId: peerConnectionId),
         RTCRtpReceiverNative.fromMap(map['receiver'],
-            peerConnectionId: peerConnectionId),
+            peerConnectionId: peerConnectionId, mid: map['mid']),
         peerConnectionId);
     return transceiver;
   }

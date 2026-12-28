@@ -31,4 +31,14 @@ void main() {
       expect(between, 0);
     });
   });
+
+  testWidgets('two receivers with one id each have their own media',
+      (tester) async {
+    await tester.runAsync(() async {
+      for (final own in await receiversThatShareAnId()) {
+        expect(own.counted, {own.section});
+        expect(own.opened, isTrue);
+      }
+    });
+  });
 }

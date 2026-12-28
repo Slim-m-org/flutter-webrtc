@@ -557,16 +557,11 @@ FlutterWebRTCBase::GetRtpSenderById(RTCPeerConnection* pc, std::string id) {
   return result;
 }
 
-libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver> ReceivingReceiverForId(
+libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver> ReceiverForSection(
     RTCPeerConnection* pc,
+    const std::string& mid,
     const std::string& id) {
-  return ReceivingReceiverForId(*pc, id);
-}
-
-libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver>
-FlutterWebRTCBase::GetRtpReceiverById(RTCPeerConnection* pc,
-                                          std::string id) {
-  return ReceivingReceiverForId(pc, id);
+  return ReceiverForSection(*pc, mid, id);
 }
 
 libwebrtc::scoped_refptr<libwebrtc::KeyProvider> FlutterWebRTCBase::GetKeyProviderForId(

@@ -191,7 +191,8 @@ void FlutterFrameCryptor::FrameCryptorFactoryCreateFrameCryptor(
 
     result->Success(EncodableValue(params));
   } else if (type == "receiver") {
-    auto receiver = base_->GetRtpReceiverById(pc, rtpReceiverId);
+    auto receiver = ReceiverForSection(
+        pc, findString(constraints, "mid"), rtpReceiverId);
     if (nullptr == receiver.get()) {
       result->Error("FrameCryptorFactoryCreateFrameCryptorFailed",
                     "receiver is null");

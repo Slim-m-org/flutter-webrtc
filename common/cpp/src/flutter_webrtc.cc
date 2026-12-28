@@ -376,7 +376,7 @@ void FlutterWebRTC::HandleMethodCall(
       result->Error("getStatsFailed", "getStats() peerConnection is null");
       return;
     }
-    GetStats(track_id, pc, std::move(result));
+    GetStats(track_id, findString(params, "mid"), pc, std::move(result));
   } else if (method_call.method_name().compare("createDataChannel") == 0) {
     if (!method_call.arguments()) {
       result->Error("Bad Arguments", "Null constraints arguments received");

@@ -205,7 +205,11 @@ public class FlutterRTCFrameCryptor {
             paramsResult.putString("frameCryptorId", frameCryptorId);
             result.success(paramsResult.toMap());
         } else if(type.equals("receiver")) {
-            RtpReceiver rtpReceiver = pco.getRtpReceiverById(rtpReceiverId);
+            RtpReceiver rtpReceiver = pco.getRtpReceiver((String) params.get("mid"), rtpReceiverId);
+            if (rtpReceiver == null) {
+                result.error("frameCryptorFactoryCreateFrameCryptorFailed", "receiver not found", null);
+                return;
+            }
 
             FrameCryptor frameCryptor = FrameCryptorFactory.createFrameCryptorForRtpReceiver(stateProvider.getPeerConnectionFactory(),
                     rtpReceiver,

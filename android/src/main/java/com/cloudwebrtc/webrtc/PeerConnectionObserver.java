@@ -72,6 +72,8 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
    * first one stays in getReceivers() but no longer receives anything.
    */
   private final Map<String, RtpTransceiver> receivingTransceivers = new ConcurrentHashMap<>();
+  /** The same wrappers by media section, which tells receivers with one id apart. */
+  private final Map<String, RtpTransceiver> transceiversBySection = new ConcurrentHashMap<>();
   private final StateProvider stateProvider;
   private final EventChannel eventChannel;
   private volatile EventChannel.EventSink eventSink;
@@ -119,6 +121,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     remoteStreams.clear();
     remoteTracks.clear();
     receivingTransceivers.clear();
+    transceiversBySection.clear();
     // The data channels stay registered until dispose() so that their event
     // channel handlers can be released there. Closing the peer connection
     // already closes them.
@@ -255,7 +258,18 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     return transceiver == null ? null : transceiver.getReceiver();
   }
 
-  RtpReceiver getRtpReceiverById(String id) {
+  @Nullable
+  private RtpReceiver getReceiverOfSection(@Nullable String mid) {
+    RtpTransceiver transceiver = mid == null ? null : transceiversBySection.get(mid);
+    return transceiver == null ? null : transceiver.getReceiver();
+  }
+
+  /** The receiver of the section {@code mid}; by {@code id} only where the section is unknown. */
+  RtpReceiver getRtpReceiver(@Nullable String mid, String id) {
+    RtpReceiver ofSection = getReceiverOfSection(mid);
+    if (ofSection != null) {
+      return ofSection;
+    }
     RtpReceiver receiving = getReceivingReceiver(id);
     if (receiving != null) {
       return receiving;
@@ -351,9 +365,15 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     return null;
   }
 
-  void getStatsForTrack(String trackId, Result result) {
+  void getStatsForTrack(String trackId, @Nullable String mid, Result result) {
     if (trackId == null || trackId.isEmpty()) {
       resultError("peerConnectionGetStats", "MediaStreamTrack not found for id: " + trackId, result);
+      return;
+    }
+
+    RtpReceiver ofSection = getReceiverOfSection(mid);
+    if (ofSection != null) {
+      peerConnection.getStats(ofSection, rtcStatsReport -> handleStatsReport(rtcStatsReport, result));
       return;
     }
 
@@ -560,6 +580,10 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   public void onTrack(RtpTransceiver transceiver) {
     // WebRTC calls onAddTrack for the same receiver right after this.
     receivingTransceivers.put(transceiver.getReceiver().id(), transceiver);
+    String mid = transceiver.getMid();
+    if (mid != null) {
+      transceiversBySection.put(mid, transceiver);
+    }
   }
 
   @Override

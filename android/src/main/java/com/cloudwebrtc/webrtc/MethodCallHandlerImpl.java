@@ -656,7 +656,8 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
       case "getStats": {
         String peerConnectionId = call.argument("peerConnectionId");
         String trackId = call.argument("trackId");
-        peerConnectionGetStats(trackId, peerConnectionId, result);
+        String mid = call.argument("mid");
+        peerConnectionGetStats(trackId, mid, peerConnectionId, result);
         break;
       }
       case "createDataChannel": {
@@ -2235,7 +2236,7 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     result.success(res);
   }
 
-  public void peerConnectionGetStats(String trackId, String id, final Result result) {
+  public void peerConnectionGetStats(String trackId, @Nullable String mid, String id, final Result result) {
     PeerConnectionObserver pco = mPeerConnectionObservers.get(id);
     if (pco == null || pco.getPeerConnection() == null) {
       resultError("peerConnectionGetStats", "peerConnection is null", result);
@@ -2243,7 +2244,7 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
       if(trackId == null || trackId.isEmpty()) {
         pco.getStats(result);
       } else {
-        pco.getStatsForTrack(trackId, result);
+        pco.getStatsForTrack(trackId, mid, result);
       }
     }
   }

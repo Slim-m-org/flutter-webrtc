@@ -2,6 +2,7 @@
 #define FLUTTER_WEBRTC_RTC_PEER_CONNECTION_HXX
 
 #include <mutex>
+#include <tuple>
 
 #include "flutter_common.h"
 #include "flutter_webrtc_base.h"
@@ -183,6 +184,7 @@ class FlutterPeerConnection {
                        std::unique_ptr<MethodResultProxy> result);
 
   void GetStats(const std::string& track_id,
+                const std::string& mid,
                 RTCPeerConnection* pc,
                 std::unique_ptr<MethodResultProxy> result);
 
@@ -206,7 +208,7 @@ class FlutterPeerConnection {
  private:
   FlutterWebRTCBase* base_;
 
-  using StatsKey = std::pair<RTCPeerConnection*, std::string>;
+  using StatsKey = std::tuple<RTCPeerConnection*, std::string, std::string>;
   RequestCoalescer<StatsKey, std::shared_ptr<MethodResultProxy>> stats_requests_;
   // Last member, so its worker is joined before the requests it reads go.
   SerialExecutor stats_executor_;

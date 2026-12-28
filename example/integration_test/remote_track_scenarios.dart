@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
@@ -49,7 +50,7 @@ Future<(num, num)> packetRatesOfATrackAddedAgain() =>
       await call.sender.setDirection(TransceiverDirection.Inactive);
       await call.negotiate();
       final again = await call.addAgain();
-      await call.negotiate(renameTrack: again);
+      await call.negotiate(renames: [again]);
       return (
         before,
         await _packetsPerSecond((await call.nextTrack()).receiver!)
@@ -67,11 +68,90 @@ Future<(num, num)> packetsOfATrackMovedByAnOffer() =>
       final again = await call.addAgain();
       late final num between;
       await call.negotiate(
-        renameTrack: again,
+        renames: [again],
         beforeTheAnswer: () async =>
             between = await _packets((await call.nextTrack()).receiver!),
       );
       return (before, between);
+    });
+
+/// What a receiver whose id another receiver has too got for itself.
+typedef OwnReceiver = ({String section, Set<String> counted, bool opened});
+
+/// Gives the section of an incoming audio track to somebody else and then brings
+/// the track back in a new one, as a server does that fills any free section.
+/// Both receivers carry the first track's id then. Returns, for the somebody
+/// else and for the track, its section, the sections in its statistics, and
+/// whether its frames were opened with its own key; needs a microphone.
+Future<List<OwnReceiver>> receiversThatShareAnId() =>
+    _withIncomingAudio((call) async {
+      final id = call.first.track.id!;
+      final other = (from: id, to: 'somebody-else');
+      await call.sender.setDirection(TransceiverDirection.Inactive);
+      await call.negotiate();
+      await call.sender.setDirection(TransceiverDirection.SendOnly);
+      await call.negotiate(renames: [other]);
+      final theirs = await call.nextTrack();
+      final again = await call.addAgain();
+      await call.negotiate(renames: [other, again]);
+      final back = await call.nextTrack();
+
+      final keys = await frameCryptorFactory.createDefaultKeyProvider(
+          KeyProviderOptions(
+              sharedKey: false,
+              ratchetSalt: Uint8List.fromList('salt'.codeUnits),
+              ratchetWindowSize: 0));
+      final senders = [call.sender.sender, call.again.sender];
+      final cryptors = <FrameCryptor>[];
+      final opened = <String>{};
+      try {
+        for (final (index, event) in [theirs, back].indexed) {
+          final person = 'person-$index';
+          await keys.setKey(
+              participantId: person,
+              index: 0,
+              key: Uint8List.fromList(List.filled(32, index + 1)));
+          final sealing =
+              await frameCryptorFactory.createFrameCryptorForRtpSender(
+                  participantId: person,
+                  sender: senders[index],
+                  algorithm: Algorithm.kAesGcm,
+                  keyProvider: keys);
+          cryptors.add(sealing);
+          await sealing.setEnabled(true);
+          final opening =
+              await frameCryptorFactory.createFrameCryptorForRtpReceiver(
+                  participantId: person,
+                  receiver: event.receiver!,
+                  algorithm: Algorithm.kAesGcm,
+                  keyProvider: keys);
+          cryptors.add(opening);
+          opening.onFrameCryptorStateChanged = (person, state) {
+            if (state == FrameCryptorState.FrameCryptorStateOk) {
+              opened.add(person);
+            }
+          };
+          await opening.setEnabled(true);
+        }
+        await Future<void>.delayed(_soundStarts);
+        return [
+          for (final (index, event) in [theirs, back].indexed)
+            (
+              section: event.transceiver!.mid,
+              counted: {
+                for (final report in await event.receiver!.getStats())
+                  if (report.type == 'inbound-rtp')
+                    report.values['mid'] as String,
+              },
+              opened: opened.contains('person-$index'),
+            ),
+        ];
+      } finally {
+        for (final cryptor in cryptors) {
+          await cryptor.dispose();
+        }
+        await keys.dispose();
+      }
     });
 
 typedef _Rename = ({String from, String to});
@@ -85,6 +165,7 @@ class _AudioCall {
   final StreamIterator<RTCTrackEvent> _events;
   final MediaStreamTrack _track;
   late final RTCRtpTransceiver sender;
+  late final RTCRtpTransceiver again;
   late final RTCTrackEvent first;
 
   Future<RTCTrackEvent> nextTrack() async {
@@ -97,20 +178,19 @@ class _AudioCall {
 
   /// Sends the track in a new section; the next offer has to give it its old id.
   Future<_Rename> addAgain() async {
-    final again =
+    again =
         await _addSender(_from, RTCRtpMediaType.RTCRtpMediaTypeAudio, _track);
     return (from: again.sender.senderId, to: first.track.id!);
   }
 
   Future<void> negotiate({
-    _Rename? renameTrack,
+    List<_Rename> renames = const [],
     Future<void> Function()? beforeTheAnswer,
   }) async {
     final offer = await _from.createOffer();
     await _from.setLocalDescription(offer);
-    final sdp = renameTrack == null
-        ? offer.sdp
-        : offer.sdp!.replaceAll(renameTrack.from, renameTrack.to);
+    final sdp = renames.fold(
+        offer.sdp!, (sdp, one) => sdp.replaceAll(one.from, one.to));
     await _to.setRemoteDescription(RTCSessionDescription(sdp, offer.type));
     await beforeTheAnswer?.call();
     final answer = await _to.createAnswer();

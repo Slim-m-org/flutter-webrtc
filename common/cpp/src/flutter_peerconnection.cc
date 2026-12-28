@@ -1104,12 +1104,13 @@ class StatsReply {
 // thread and waits, and that thread can sit behind a camera open for seconds.
 static void CollectStats(scoped_refptr<RTCPeerConnection> pc,
                          const std::string& track_id,
+                         const std::string& mid,
                          bool has_track,
                          std::shared_ptr<StatsReply> result_ptr) {
   if (has_track) {
     bool found = false;
     // WebRTC gives a remote track the id of its receiver.
-    auto receiver = ReceivingReceiverForId(pc.get(), track_id);
+    auto receiver = ReceiverForSection(pc.get(), mid, track_id);
     if (receiver.get()) {
       pc->GetStats(
           receiver,
@@ -1172,20 +1173,23 @@ static void CollectStats(scoped_refptr<RTCPeerConnection> pc,
 
 void FlutterPeerConnection::GetStats(
     const std::string& track_id,
+    const std::string& mid,
     RTCPeerConnection* pc,
     std::unique_ptr<MethodResultProxy> result) {
   std::shared_ptr<MethodResultProxy> result_ptr(result.release());
   // The track maps belong to the platform thread, so the lookup stays here.
+  // They hold one track per id, so another section's track that ends takes this one along.
   const bool has_track =
-      track_id != "" && base_->MediaTracksForId(track_id) != nullptr;
-  const StatsKey key(pc, has_track ? track_id : std::string());
+      track_id != "" &&
+      (mid != "" || base_->MediaTracksForId(track_id) != nullptr);
+  const StatsKey key(pc, has_track ? track_id : std::string(), mid);
   if (!stats_requests_.Add(key, result_ptr)) {
     return;
   }
   scoped_refptr<RTCPeerConnection> pc_ref(pc);
-  stats_executor_.Post([this, key, pc_ref, track_id, has_track]() {
+  stats_executor_.Post([this, key, pc_ref, track_id, mid, has_track]() {
     auto reply = std::make_shared<StatsReply>(stats_requests_.Take(key));
-    CollectStats(pc_ref, track_id, has_track, reply);
+    CollectStats(pc_ref, track_id, mid, has_track, reply);
   });
 }
 

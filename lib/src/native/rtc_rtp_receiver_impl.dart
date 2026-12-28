@@ -7,14 +7,17 @@ import 'utils.dart';
 
 class RTCRtpReceiverNative extends RTCRtpReceiver {
   RTCRtpReceiverNative(
-      this._id, this._track, this._parameters, this._peerConnectionId);
+      this._id, this._track, this._parameters, this._peerConnectionId,
+      {String? mid})
+      : mid = mid == '' ? null : mid;
 
   factory RTCRtpReceiverNative.fromMap(Map<dynamic, dynamic> map,
-      {required String peerConnectionId}) {
+      {required String peerConnectionId, String? mid}) {
     var track = MediaStreamTrackNative.fromMap(map['track'], peerConnectionId);
     var parameters = RTCRtpParameters.fromMap(map['rtpParameters']);
     return RTCRtpReceiverNative(
-        map['receiverId'], track, parameters, peerConnectionId);
+        map['receiverId'], track, parameters, peerConnectionId,
+        mid: mid);
   }
 
   static List<RTCRtpReceiverNative> fromMaps(List<dynamic> map,
@@ -30,7 +33,8 @@ class RTCRtpReceiverNative extends RTCRtpReceiver {
     try {
       final response = await WebRTC.invokeMethod('getStats', <String, dynamic>{
         'peerConnectionId': _peerConnectionId,
-        'trackId': track.id
+        'trackId': track.id,
+        if (mid != null) 'mid': mid,
       });
       var stats = <StatsReport>[];
       if (response != null) {
@@ -49,6 +53,12 @@ class RTCRtpReceiverNative extends RTCRtpReceiver {
   /// private:
   String _id;
   String _peerConnectionId;
+
+  /// The media section this receiver belongs to, where it is known. A receiver
+  /// keeps its first id for life, also when its section carries another track
+  /// later, so two receivers can share an id and only the section tells them
+  /// apart.
+  final String? mid;
   MediaStreamTrack _track;
   RTCRtpParameters _parameters;
 
