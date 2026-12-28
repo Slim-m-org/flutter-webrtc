@@ -418,8 +418,10 @@ void FlutterPeerConnection::RTCPeerConnectionDispose(
   if (it != base_->peerconnection_observers_.end()) {
     // Close() can still deliver OnRemoveStream callbacks. Keep the observer
     // alive until native teardown completes, then detach it before deletion.
-    CloseConnection(pc);
-    pc->DeRegisterRTCPeerConnectionObserver();
+    if (pc != nullptr) {
+      CloseConnection(pc);
+    }
+    it->second->StopListening();
     base_->peerconnection_observers_.erase(it);
   }
 
@@ -1296,6 +1298,10 @@ FlutterPeerConnectionObserver::~FlutterPeerConnectionObserver() {
   for (const auto& track : remote_tracks_.All()) {
     RenderMix::Instance()->TrackRemoved(MixKey(track));
   }
+}
+
+void FlutterPeerConnectionObserver::StopListening() {
+  peerconnection_->DeRegisterRTCPeerConnectionObserver();
 }
 
 std::string FlutterPeerConnectionObserver::MixKey(

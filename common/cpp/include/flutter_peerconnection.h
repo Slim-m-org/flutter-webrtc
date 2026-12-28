@@ -56,6 +56,9 @@ class FlutterPeerConnectionObserver : public RTCPeerConnectionObserver {
 
   void RemoveStreamForId(const std::string& id);
 
+  /// Ends the callbacks of the connection, which may outlive this observer.
+  void StopListening();
+
  private:
   using RemoteTrack = RemoteTracks<scoped_refptr<RTCMediaTrack>>::Entry;
   void RememberRemoteTrack(scoped_refptr<RTCRtpTransceiver> transceiver,
@@ -89,6 +92,7 @@ class FlutterPeerConnection {
                               const std::string& uuid,
                               std::unique_ptr<MethodResultProxy> result);
 
+  /// [pc] is null when the connection was closed before.
   void RTCPeerConnectionDispose(RTCPeerConnection* pc,
                                 const std::string& uuid,
                                 std::unique_ptr<MethodResultProxy> result);

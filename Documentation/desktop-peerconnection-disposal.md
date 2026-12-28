@@ -44,6 +44,11 @@ Disposal now closes the native connection while its observer is still alive,
 unregisters the observer, then erases it. The connection map entry remains for
 the subsequent `peerConnectionClose` call, preserving that cleanup sequence.
 
+The other order, `close()` then `dispose()`, is what livekit_client uses. The
+connection has left the map by then, so disposal reaches it through the observer
+and erases the observer all the same. `soundsLeftOfEndedCalls()` in
+`example/integration_test/remote_track_scenarios.dart` checks that.
+
 Restore the regular example entry point after the check:
 
 ```sh

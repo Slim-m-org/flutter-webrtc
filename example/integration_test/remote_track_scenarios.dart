@@ -113,6 +113,36 @@ Future<(int, int, Duration)> endConnectionsWhileReadingStatistics(
   return (asked, answered, slowest);
 }
 
+/// Ends calls the way livekit_client does, closing before disposing. Returns
+/// how many of their sounds the plugin still holds on to afterwards.
+Future<int> soundsLeftOfEndedCalls({int calls = 10}) async {
+  final sounds = <MediaStreamTrack>[];
+  for (var call = 0; call < calls; call++) {
+    final sender = await createPeerConnection(_config);
+    final receiver = await createPeerConnection(_config);
+    final sound = Completer<MediaStreamTrack>();
+    receiver.onTrack = (event) => sound.complete(event.track);
+    await sender.addTransceiver(
+      kind: RTCRtpMediaType.RTCRtpMediaTypeAudio,
+      init: RTCRtpTransceiverInit(direction: TransceiverDirection.SendOnly),
+    );
+    final offer = await sender.createOffer();
+    await sender.setLocalDescription(offer);
+    await receiver.setRemoteDescription(offer);
+    sounds.add(await sound.future.timeout(_patience));
+    for (final one in [sender, receiver]) {
+      await one.close();
+      await one.dispose();
+    }
+  }
+  var left = 0;
+  for (final sound in sounds) {
+    // Desktop refuses the volume of a track it no longer knows.
+    await Helper.setVolume(1, sound).then((_) => left++, onError: (_) => left);
+  }
+  return left;
+}
+
 /// Removes an incoming audio track and adds it again in a new media section, as
 /// a server may on a new subscription. Returns by how much the packet counter in
 /// its statistics grows in a second, before and after; needs a microphone.

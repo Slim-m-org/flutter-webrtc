@@ -30,6 +30,12 @@ void main() {
     });
   });
 
+  testWidgets('nothing is left of a call that ended', (tester) async {
+    await tester.runAsync(() async {
+      expect(await soundsLeftOfEndedCalls(), 0);
+    });
+  }, skip: !Platform.isLinux && !Platform.isWindows);
+
   // Needs a microphone and, on Android, the permission for it.
   testWidgets('a track that was removed and added again has its own statistics',
       (tester) async {
