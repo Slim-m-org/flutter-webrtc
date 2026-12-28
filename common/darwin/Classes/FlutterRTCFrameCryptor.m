@@ -196,7 +196,10 @@
     self.frameCryptors[frameCryptorId] = frameCryptor;
     result(@{@"frameCryptorId" : frameCryptorId});
   } else if ([type isEqualToString:@"receiver"]) {
-    RTCRtpReceiver* receiver = [self getRtpReceiverById:peerConnection Id:rtpReceiverId];
+    RTCRtpReceiver* receiver = [self getRtpReceiverOfSection:peerConnection mid:constraints[@"mid"]];
+    if (receiver == nil) {
+      receiver = [self getRtpReceiverById:peerConnection Id:rtpReceiverId];
+    }
     if (receiver == nil) {
       result([FlutterError errorWithCode:@"frameCryptorFactoryCreateFrameCryptorFailed"
                                  message:[NSString stringWithFormat:@"Error: receiver not found!"]

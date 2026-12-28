@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'package:webrtc_interface/webrtc_interface.dart';
@@ -253,10 +254,11 @@ class RTCPeerConnectionNative extends RTCPeerConnection {
             : null;
         onTrack?.call(RTCTrackEvent(
             receiver: RTCRtpReceiverNative.fromMap(map['receiver'],
-                peerConnectionId: _peerConnectionId),
+                peerConnectionId: _peerConnectionId, mid: transceiver?.mid),
             streams: streams,
-            track:
-                MediaStreamTrackNative.fromMap(map['track'], _peerConnectionId),
+            track: MediaStreamTrackNative.fromMap(
+                map['track'], _peerConnectionId,
+                mid: transceiver?.mid),
             transceiver: transceiver));
         break;
 
@@ -285,7 +287,28 @@ class RTCPeerConnectionNative extends RTCPeerConnection {
         /// onSelectedCandidatePairChanged?.call(iceCandidatePair);
 
         break;
+
+      // Android: a WebRTC callback threw and was caught natively, where it
+      // would have ended the app.
+      case 'nativeError':
+        FlutterError.reportError(nativeErrorDetails(map));
+        break;
     }
+  }
+
+  /// The FlutterError report for a 'nativeError' event.
+  @visibleForTesting
+  static FlutterErrorDetails nativeErrorDetails(Map<dynamic, dynamic> map) {
+    final where = map['where'] as String? ?? 'callback';
+    return FlutterErrorDetails(
+      exception: PlatformException(
+        code: 'peerConnectionObserver',
+        message: '$where: ${map['error']}',
+        stacktrace: map['stack'] as String?,
+      ),
+      library: 'flutter_webrtc',
+      context: ErrorDescription('in the WebRTC peer connection $where'),
+    );
   }
 
   void errorListener(Object obj) {

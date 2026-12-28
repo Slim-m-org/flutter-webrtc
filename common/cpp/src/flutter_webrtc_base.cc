@@ -1,5 +1,7 @@
 #include "flutter_webrtc_base.h"
 
+#include "receiving_receiver.h"
+
 #include "flutter_data_channel.h"
 #include "flutter_capture_chain.h"
 #include "flutter_render_limiter.h"
@@ -235,6 +237,18 @@ scoped_refptr<RTCMediaTrack> FlutterWebRTCBase ::MediaTrackForId(const std::stri
   }
 
   return nullptr;
+}
+
+scoped_refptr<RTCMediaTrack> FlutterWebRTCBase::MediaTrackForCall(
+    const EncodableMap& params) {
+  const std::string mid = findString(params, "mid");
+  if (mid.empty()) {
+    return MediaTrackForId(findString(params, "trackId"));
+  }
+  // Not by id when the section has ended: that could be somebody else's track.
+  auto pco =
+      PeerConnectionObserversForId(findString(params, "peerConnectionId"));
+  return pco ? pco->TrackForSection(mid) : nullptr;
 }
 
 void FlutterWebRTCBase::RemoveMediaTrackForId(const std::string& id) {
@@ -555,18 +569,11 @@ FlutterWebRTCBase::GetRtpSenderById(RTCPeerConnection* pc, std::string id) {
   return result;
 }
 
-libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver>
-FlutterWebRTCBase::GetRtpReceiverById(RTCPeerConnection* pc,
-                                          std::string id) {
-  libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver> result;
-  auto receivers = pc->receivers();
-  for (scoped_refptr<RTCRtpReceiver> item : receivers.std_vector()) {
-    std::string itemId = item->id().std_string();
-    if (nullptr == result.get() && 0 == id.compare(itemId)) {
-      result = item;
-    }
-  }
-  return result;
+libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver> ReceiverForSection(
+    RTCPeerConnection* pc,
+    const std::string& mid,
+    const std::string& id) {
+  return ReceiverForSection(*pc, mid, id);
 }
 
 libwebrtc::scoped_refptr<libwebrtc::KeyProvider> FlutterWebRTCBase::GetKeyProviderForId(

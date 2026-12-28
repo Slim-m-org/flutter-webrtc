@@ -107,6 +107,9 @@ typedef void (^CapturerStopHandler)(CompletionHandler _Nonnull handler);
 
 - (RTCRtpReceiver* _Nullable)getRtpReceiverById:(RTCPeerConnection* _Nonnull)peerConnection
                                              Id:(NSString* _Nonnull)Id;
+// The receiver of the media section [mid], or nil where the section is not known.
+- (RTCRtpReceiver* _Nullable)getRtpReceiverOfSection:(RTCPeerConnection* _Nonnull)peerConnection
+                                                 mid:(NSString* _Nullable)mid;
 - (RTCRtpSender* _Nullable)getRtpSenderById:(RTCPeerConnection* _Nonnull)peerConnection
                                          Id:(NSString* _Nonnull)Id;
 

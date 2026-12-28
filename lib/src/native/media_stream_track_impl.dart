@@ -14,9 +14,11 @@ class MediaStreamTrackNative extends MediaStreamTrack {
       [this.settings_ = const {}]);
 
   factory MediaStreamTrackNative.fromMap(
-      Map<dynamic, dynamic> map, String peerConnectionId) {
+      Map<dynamic, dynamic> map, String peerConnectionId,
+      {String? mid}) {
     return MediaStreamTrackNative(map['id'], map['label'], map['kind'],
-        map['enabled'], peerConnectionId, map['settings'] ?? {});
+        map['enabled'], peerConnectionId, map['settings'] ?? {})
+      .._mid = mid == '' ? null : mid;
   }
   final String _trackId;
   final String _label;
@@ -30,12 +32,18 @@ class MediaStreamTrackNative extends MediaStreamTrack {
 
   String get peerConnectionId => _peerConnectionId;
 
+  /// The media section of a remote track, where it is known; two remote tracks
+  /// can share an id, see `RTCRtpReceiverNative.mid`.
+  String? get mid => _mid;
+  String? _mid;
+
   @override
   set enabled(bool enabled) {
     WebRTC.invokeMethod('mediaStreamTrackSetEnable', <String, dynamic>{
       'trackId': _trackId,
       'enabled': enabled,
-      'peerConnectionId': _peerConnectionId
+      'peerConnectionId': _peerConnectionId,
+      if (_mid != null) 'mid': _mid,
     });
     _enabled = enabled;
 

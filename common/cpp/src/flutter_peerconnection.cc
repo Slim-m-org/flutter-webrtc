@@ -1,19 +1,12 @@
-#include <thread>
-
 #include "flutter_peerconnection.h"
 
 #include "base/scoped_ref_ptr.h"
 #include "flutter_data_channel.h"
 #include "flutter_frame_capturer.h"
 #include "flutter_render_mix.h"
+#include "receiving_receiver.h"
 #include "rtc_dtmf_sender.h"
 #include "rtc_rtp_parameters.h"
-
-#ifdef _WIN32
-// Worker thread for off-platform-thread track publish
-// (see AddTransceiver / AddTrack).
-#include <thread>
-#endif
 
 namespace flutter_webrtc_plugin {
 
@@ -363,6 +356,16 @@ EncodableMap mediaStreamToMap(scoped_refptr<RTCMediaStream> stream,
   return params;
 }
 
+FlutterPeerConnection::~FlutterPeerConnection() {
+  answering_->CloseWith([] {});
+}
+
+std::shared_ptr<FlutterPeerConnection::Answer> FlutterPeerConnection::AnswerFor(
+    const std::string& call,
+    std::vector<std::shared_ptr<MethodResultProxy>> waiters) const {
+  return std::make_shared<Answer>(call, std::move(waiters), answering_);
+}
+
 void FlutterPeerConnection::CreateRTCPeerConnection(
     const EncodableMap& configurationMap,
     const EncodableMap& constraintsMap,
@@ -379,6 +382,7 @@ void FlutterPeerConnection::CreateRTCPeerConnection(
   scoped_refptr<RTCPeerConnection> pc =
       base_->factory_->Create(base_->configuration_, constraints);
   base_->peerconnections_[uuid] = pc;
+  gates_[pc.get()] = std::make_shared<ClosingGate>();
 
   std::string event_channel = "FlutterWebRTC/peerConnectionEvent" + uuid;
 
@@ -400,7 +404,8 @@ void FlutterPeerConnection::RTCPeerConnectionClose(
     std::unique_ptr<MethodResultProxy> result) {
   auto it2 = base_->peerconnections_.find(uuid);
   if (it2 != base_->peerconnections_.end()) {
-    it2->second->Close();
+    CloseConnection(it2->second.get());
+    gates_.erase(it2->second.get());
     base_->peerconnections_.erase(it2);
   }
 
@@ -415,13 +420,19 @@ void FlutterPeerConnection::RTCPeerConnectionDispose(
   if (it != base_->peerconnection_observers_.end()) {
     // Close() can still deliver OnRemoveStream callbacks. Keep the observer
     // alive until native teardown completes, then detach it before deletion.
-    pc->Close();
-    pc->DeRegisterRTCPeerConnectionObserver();
+    if (pc != nullptr) {
+      CloseConnection(pc);
+    }
+    it->second->StopListening();
     base_->peerconnection_observers_.erase(it);
   }
 
   // Leave the connection map entry for a subsequent peerConnectionClose call.
   result->Success();
+}
+
+void FlutterPeerConnection::CloseConnection(RTCPeerConnection* pc) {
+  gates_.at(pc)->CloseWith([pc] { pc->Close(); });
 }
 
 void FlutterPeerConnection::CreateOffer(
@@ -640,13 +651,29 @@ RTCMediaType stringToMediaType(const std::string& mediaType) {
   return type;
 }
 
+void FlutterPeerConnection::RunAdding(RTCPeerConnection* pc,
+                                      std::function<void()> add) {
+  auto use = [gate = gates_.at(pc), add = std::move(add)] {
+    gate->RunIfOpen(add);
+  };
+#ifdef _WIN32
+  // The first audio track sets up the sender, Opus and the APM, about 600 ms.
+  // The platform thread is the UI message loop here, so waiting for that there
+  // froze the mouse on the first voice join. The order of calls is kept, and
+  // LiveKit awaits the answer before it negotiates.
+  adding_executor_.Post(std::move(use));
+#else
+  use();
+#endif
+}
+
 void FlutterPeerConnection::AddTransceiver(
     RTCPeerConnection* pc,
     const std::string& trackId,
     const std::string& mediaType,
     const EncodableMap& transceiverInit,
     std::unique_ptr<MethodResultProxy> result) {
-  std::shared_ptr<MethodResultProxy> result_ptr(result.release());
+  auto result_ptr = AnswerFor("AddTransceiver", {std::move(result)});
 
   // Hold a ref to the track (base_ owns one in local_tracks_) so it stays alive
   // for the possibly-deferred worker below. May be null (the mediaType path).
@@ -663,7 +690,8 @@ void FlutterPeerConnection::AddTransceiver(
 
   // The actual libwebrtc call + result completion. pc->AddTransceiver() is a
   // proxy that BLOCKS the caller until the signaling thread finishes it.
-  auto do_add = [pc, track, type, has_init, init, result_ptr]() {
+  auto do_add = [pc = scoped_refptr<RTCPeerConnection>(pc), track, type,
+                 has_init, init, result_ptr]() {
     if (has_init) {
       auto transceiver = track.get() != nullptr
                              ? pc->AddTransceiver(track.get(), init)
@@ -686,21 +714,7 @@ void FlutterPeerConnection::AddTransceiver(
     }
   };
 
-#ifdef _WIN32
-  // the FIRST audio transceiver triggers the cold publish
-  // init (RTP audio sender + Opus encoder + APM allocation), ~600ms, and
-  // pc->AddTransceiver() blocks the caller for the whole time. LiveKit publishes
-  // the mic via addTransceiver (engine.dart), so on Flutter Windows — where the
-  // platform thread IS the UI message loop — first voice join froze the mouse
-  // for ~600ms. Run it on a worker and complete the MethodResult from there
-  // (house style, see CreateOffer). The proxy is thread-safe (it marshals to the
-  // signaling thread regardless of caller), and LiveKit awaits this result
-  // before it negotiates (createOffer/setLocalDescription), so ordering holds.
-  // pc outlives the in-flight publish (Dart awaits this before any teardown).
-  std::thread(std::move(do_add)).detach();
-#else
-  do_add();
-#endif
+  RunAdding(pc, std::move(do_add));
 }
 
 void FlutterPeerConnection::GetTransceivers(
@@ -1074,61 +1088,34 @@ EncodableMap statsToMap(const scoped_refptr<MediaRTCStats>& stats) {
   return report_map;
 }
 
-namespace {
-
-// Answers every getStats call that shared one collection.
-class StatsReply {
- public:
-  explicit StatsReply(std::vector<std::shared_ptr<MethodResultProxy>> waiters)
-      : waiters_(std::move(waiters)) {}
-
-  void Success(const EncodableValue& stats) {
-    for (auto& waiter : waiters_) {
-      waiter->Success(stats);
-    }
-  }
-
-  void Error(const std::string& code, const std::string& message) {
-    for (auto& waiter : waiters_) {
-      waiter->Error(code, message);
-    }
-  }
-
- private:
-  std::vector<std::shared_ptr<MethodResultProxy>> waiters_;
-};
-
-}  // namespace
-
 // Runs off the platform thread: every call here marshals onto the signaling
 // thread and waits, and that thread can sit behind a camera open for seconds.
-static void CollectStats(scoped_refptr<RTCPeerConnection> pc,
-                         const std::string& track_id,
-                         bool has_track,
-                         std::shared_ptr<StatsReply> result_ptr) {
+static void CollectStats(
+    scoped_refptr<RTCPeerConnection> pc,
+    const std::string& track_id,
+    const std::string& mid,
+    bool has_track,
+    std::shared_ptr<PendingAnswer<MethodResultProxy>> result_ptr) {
   if (has_track) {
     bool found = false;
-    auto receivers = pc->receivers();
-    for (auto receiver : receivers.std_vector()) {
-      auto receiver_track = receiver->track();
-      if (receiver_track && receiver_track->id().c_string() == track_id) {
-        found = true;
-        pc->GetStats(
-            receiver,
-            [result_ptr](const vector<scoped_refptr<MediaRTCStats>> reports) {
-              EncodableList list;
-              for (int i = 0; i < reports.size(); i++) {
-                list.push_back(EncodableValue(statsToMap(reports[i])));
-              }
-              EncodableMap params;
-              params[EncodableValue("stats")] = EncodableValue(list);
-              result_ptr->Success(EncodableValue(params));
-            },
-            [result_ptr](const char* error) {
-              result_ptr->Error("GetStats", error);
-            });
-        return;
-      }
+    // WebRTC gives a remote track the id of its receiver.
+    auto receiver = ReceiverForSection(pc.get(), mid, track_id);
+    if (receiver.get()) {
+      pc->GetStats(
+          receiver,
+          [result_ptr](const vector<scoped_refptr<MediaRTCStats>> reports) {
+            EncodableList list;
+            for (int i = 0; i < reports.size(); i++) {
+              list.push_back(EncodableValue(statsToMap(reports[i])));
+            }
+            EncodableMap params;
+            params[EncodableValue("stats")] = EncodableValue(list);
+            result_ptr->Success(EncodableValue(params));
+          },
+          [result_ptr](const char* error) {
+            result_ptr->Error("GetStats", error);
+          });
+      return;
     }
     auto senders = pc->senders();
     for (auto sender : senders.std_vector()) {
@@ -1175,20 +1162,25 @@ static void CollectStats(scoped_refptr<RTCPeerConnection> pc,
 
 void FlutterPeerConnection::GetStats(
     const std::string& track_id,
+    const std::string& mid,
     RTCPeerConnection* pc,
     std::unique_ptr<MethodResultProxy> result) {
   std::shared_ptr<MethodResultProxy> result_ptr(result.release());
   // The track maps belong to the platform thread, so the lookup stays here.
+  // They hold one track per id, so another section's track that ends takes this one along.
   const bool has_track =
-      track_id != "" && base_->MediaTracksForId(track_id) != nullptr;
-  const StatsKey key(pc, has_track ? track_id : std::string());
+      track_id != "" &&
+      (mid != "" || base_->MediaTracksForId(track_id) != nullptr);
+  const StatsKey key(pc, has_track ? track_id : std::string(), mid);
   if (!stats_requests_.Add(key, result_ptr)) {
     return;
   }
   scoped_refptr<RTCPeerConnection> pc_ref(pc);
-  stats_executor_.Post([this, key, pc_ref, track_id, has_track]() {
-    auto reply = std::make_shared<StatsReply>(stats_requests_.Take(key));
-    CollectStats(pc_ref, track_id, has_track, reply);
+  stats_executor_.Post([this, key, pc_ref, track_id, mid, has_track,
+                        gate = gates_.at(pc)]() {
+    auto reply = AnswerFor("GetStats", stats_requests_.Take(key));
+    gate->RunIfOpen(
+        [&] { CollectStats(pc_ref, track_id, mid, has_track, reply); });
   });
 }
 
@@ -1227,12 +1219,13 @@ void FlutterPeerConnection::AddTrack(
     scoped_refptr<RTCMediaTrack> track,
     std::vector<std::string> streamIds,
     std::unique_ptr<MethodResultProxy> result) {
-  std::shared_ptr<MethodResultProxy> result_ptr(result.release());
+  auto result_ptr = AnswerFor("AddTrack", {std::move(result)});
 
   // The actual libwebrtc call + result completion. pc->AddTrack() is a proxy
   // that BLOCKS the caller until the signaling thread finishes it (which, for a
   // first audio track, includes the cold RTP-sender/encoder/APM init).
-  auto do_add = [pc, track, streamIds, result_ptr]() {
+  auto do_add = [pc = scoped_refptr<RTCPeerConnection>(pc), track, streamIds,
+                 result_ptr]() {
     std::string kind = track->kind().std_string();
     if (0 == kind.compare("audio")) {
       auto sender =
@@ -1252,15 +1245,7 @@ void FlutterPeerConnection::AddTrack(
     result_ptr->Success();  // was result->Success() — a use-after-release bug
   };
 
-#ifdef _WIN32
-  // same rationale as AddTransceiver — run the blocking
-  // proxy call off the platform (UI) thread so a track publish can't freeze the
-  // mouse. LiveKit uses addTransceiver for publishing, but keep AddTrack off the
-  // UI thread too for any code path that goes through it.
-  std::thread(std::move(do_add)).detach();
-#else
-  do_add();
-#endif
+  RunAdding(pc, std::move(do_add));
 }
 
 void FlutterPeerConnection::RemoveTrack(
@@ -1280,24 +1265,41 @@ void FlutterPeerConnection::RemoveTrack(
 }
 
 FlutterPeerConnectionObserver::~FlutterPeerConnectionObserver() {
-  for (const auto& track : remote_tracks_.Values()) {
-    RenderMix::Instance()->TrackRemoved(track->id().std_string());
+  for (const auto& track : remote_tracks_.All()) {
+    RenderMix::Instance()->TrackRemoved(MixKey(track));
   }
 }
 
+void FlutterPeerConnectionObserver::StopListening() {
+  peerconnection_->DeRegisterRTCPeerConnectionObserver();
+}
+
+std::string FlutterPeerConnectionObserver::MixKey(
+    const RemoteTrack& track) const {
+  return track.mid.empty() ? track.id : id_ + "/" + track.mid;
+}
+
 void FlutterPeerConnectionObserver::RememberRemoteTrack(
+    scoped_refptr<RTCRtpTransceiver> transceiver,
     scoped_refptr<RTCMediaTrack> track) {
-  const std::string id = track->id().std_string();
-  remote_tracks_.Set(id, track);
+  const RemoteTrack entry{
+      transceiver.get() ? transceiver->mid().std_string() : std::string(),
+      track->id().std_string(), track,
+      [transceiver] { return transceiver.get() && IsReceiving(*transceiver); }};
+  remote_tracks_.Add(entry);
   if (track->kind().std_string() == "audio") {
     RenderMix::Instance()->TrackAdded(
-        id, scoped_refptr<RTCAudioTrack>(static_cast<RTCAudioTrack*>(track.get())));
+        MixKey(entry), scoped_refptr<RTCAudioTrack>(
+                           static_cast<RTCAudioTrack*>(track.get())));
   }
 }
 
 void FlutterPeerConnectionObserver::ForgetRemoteTrack(const std::string& id) {
-  remote_tracks_.Erase(id);
-  RenderMix::Instance()->TrackRemoved(id);
+  // Not through the connection, which may be closing on another thread.
+  const auto ended = remote_tracks_.RemoveEnded(id);
+  for (const auto& track : ended) {
+    RenderMix::Instance()->TrackRemoved(MixKey(track));
+  }
 }
 
 FlutterPeerConnectionObserver::FlutterPeerConnectionObserver(
@@ -1421,8 +1423,9 @@ void FlutterPeerConnectionObserver::OnAddTrack(
     vector<scoped_refptr<RTCMediaStream>> streams,
     scoped_refptr<RTCRtpReceiver> receiver) {
   auto track = receiver->track();
-  if (track.get()) {
-    RememberRemoteTrack(track);
+  // Under Unified Plan OnTrack came first and knows the section.
+  if (track.get() && remote_tracks_.WithId(track->id().std_string()).empty()) {
+    RememberRemoteTrack(nullptr, track);
   }
 
   std::vector<scoped_refptr<RTCMediaStream>> mediaStreams;
@@ -1455,7 +1458,7 @@ void FlutterPeerConnectionObserver::OnTrack(
   auto receiver = transceiver->receiver();
   auto track = receiver->track();
   if (track.get()) {
-    RememberRemoteTrack(track);
+    RememberRemoteTrack(transceiver, track);
   }
   EncodableMap params;
   EncodableList streams_info;
@@ -1552,7 +1555,7 @@ scoped_refptr<RTCMediaStream> FlutterPeerConnectionObserver::MediaStreamForId(
 
 scoped_refptr<RTCMediaTrack> FlutterPeerConnectionObserver::MediaTrackForId(
     const std::string& id) {
-  auto found = remote_tracks_.Find(id);
+  auto found = remote_tracks_.Find(std::string(), id).track;
   if (found.get()) {
     return found;
   }
@@ -1572,6 +1575,19 @@ scoped_refptr<RTCMediaTrack> FlutterPeerConnectionObserver::MediaTrackForId(
     }
   }
   return nullptr;
+}
+
+scoped_refptr<RTCMediaTrack> FlutterPeerConnectionObserver::TrackForSection(
+    const std::string& mid) {
+  return remote_tracks_.Find(mid, std::string()).track;
+}
+
+bool FlutterPeerConnectionObserver::SetVolume(const std::string& mid,
+                                              const std::string& track_id,
+                                              double volume) {
+  const auto found = remote_tracks_.Find(mid, track_id);
+  return found.track.get() &&
+         RenderMix::Instance()->SetGain(MixKey(found), volume);
 }
 
 void FlutterPeerConnectionObserver::RemoveStreamForId(const std::string& id) {

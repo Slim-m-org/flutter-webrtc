@@ -1,11 +1,18 @@
 #ifndef FLUTTER_WEBRTC_RTC_PEER_CONNECTION_HXX
 #define FLUTTER_WEBRTC_RTC_PEER_CONNECTION_HXX
 
+#include <functional>
+#include <memory>
 #include <mutex>
+#include <tuple>
+#include <vector>
 
 #include "flutter_common.h"
 #include "flutter_webrtc_base.h"
+#include "closing_gate.h"
 #include "locked_map.h"
+#include "pending_answer.h"
+#include "remote_tracks.h"
 #include "request_coalescer.h"
 #include "serial_executor.h"
 
@@ -42,21 +49,37 @@ class FlutterPeerConnectionObserver : public RTCPeerConnectionObserver {
 
   scoped_refptr<RTCMediaTrack> MediaTrackForId(const std::string& id);
 
+  /// Sets the volume of the section [mid], or of [track_id] without a section.
+  /// False when there is no such remote audio track.
+  bool SetVolume(const std::string& mid,
+                 const std::string& track_id,
+                 double volume);
+
+  /// The remote track of the section [mid], or null when it has ended.
+  scoped_refptr<RTCMediaTrack> TrackForSection(const std::string& mid);
+
   void RemoveStreamForId(const std::string& id);
 
+  /// Ends the callbacks of the connection, which may outlive this observer.
+  void StopListening();
+
  private:
-  void RememberRemoteTrack(scoped_refptr<RTCMediaTrack> track);
+  using RemoteTrack = RemoteTracks<scoped_refptr<RTCMediaTrack>>::Entry;
+  void RememberRemoteTrack(scoped_refptr<RTCRtpTransceiver> transceiver,
+                           scoped_refptr<RTCMediaTrack> track);
   void ForgetRemoteTrack(const std::string& id);
+  /// The name RenderMix knows [track] by.
+  std::string MixKey(const RemoteTrack& track) const;
 
   std::unique_ptr<EventChannelProxy> event_channel_;
   scoped_refptr<RTCPeerConnection> peerconnection_;
   // Written on libwebrtc's signaling thread, read on the platform thread.
   LockedMap<std::string, scoped_refptr<RTCMediaStream>> remote_streams_;
-  // Remote tracks indexed by id. `remote_streams_` is only populated by
+  // `remote_streams_` is only populated by
   // OnAddStream, which never fires under Unified Plan, so it cannot be used to
   // resolve receiver tracks. Entries are dropped in OnRemoveTrack and, at the
   // latest, when this observer is destroyed with the peer connection.
-  LockedMap<std::string, scoped_refptr<RTCMediaTrack>> remote_tracks_;
+  RemoteTracks<scoped_refptr<RTCMediaTrack>> remote_tracks_;
   FlutterWebRTCBase* base_;
   std::string id_;
 };
@@ -64,6 +87,7 @@ class FlutterPeerConnectionObserver : public RTCPeerConnectionObserver {
 class FlutterPeerConnection {
  public:
   FlutterPeerConnection(FlutterWebRTCBase* base) : base_(base) {}
+  ~FlutterPeerConnection();
 
   void CreateRTCPeerConnection(const EncodableMap& configuration,
                                const EncodableMap& constraints,
@@ -73,6 +97,7 @@ class FlutterPeerConnection {
                               const std::string& uuid,
                               std::unique_ptr<MethodResultProxy> result);
 
+  /// [pc] is null when the connection was closed before.
   void RTCPeerConnectionDispose(RTCPeerConnection* pc,
                                 const std::string& uuid,
                                 std::unique_ptr<MethodResultProxy> result);
@@ -183,6 +208,7 @@ class FlutterPeerConnection {
                        std::unique_ptr<MethodResultProxy> result);
 
   void GetStats(const std::string& track_id,
+                const std::string& mid,
                 RTCPeerConnection* pc,
                 std::unique_ptr<MethodResultProxy> result);
 
@@ -204,11 +230,30 @@ class FlutterPeerConnection {
                    std::unique_ptr<MethodResultProxy> result);
 
  private:
-  FlutterWebRTCBase* base_;
+  using Answer = PendingAnswer<MethodResultProxy>;
+  std::shared_ptr<Answer> AnswerFor(
+      const std::string& call,
+      std::vector<std::shared_ptr<MethodResultProxy>> waiters) const;
 
-  using StatsKey = std::pair<RTCPeerConnection*, std::string>;
+  /// Runs [add], which publishes something on [pc] and can block for long.
+  /// Where the platform thread draws the windows it runs on a worker, and is
+  /// dropped when [pc] closes first.
+  void RunAdding(RTCPeerConnection* pc, std::function<void()> add);
+
+  /// Closes [pc] once no other thread is using it.
+  void CloseConnection(RTCPeerConnection* pc);
+
+  FlutterWebRTCBase* base_;
+  // One per connection in `base_->peerconnections_`, on the platform thread.
+  std::map<RTCPeerConnection*, std::shared_ptr<ClosingGate>> gates_;
+  // Shared, as WebRTC drops the last collections after this object is gone.
+  const std::shared_ptr<ClosingGate> answering_ =
+      std::make_shared<ClosingGate>();
+
+  using StatsKey = std::tuple<RTCPeerConnection*, std::string, std::string>;
   RequestCoalescer<StatsKey, std::shared_ptr<MethodResultProxy>> stats_requests_;
-  // Last member, so its worker is joined before the requests it reads go.
+  // Last members, so their workers are joined before what they use goes.
+  SerialExecutor adding_executor_;
   SerialExecutor stats_executor_;
 };
 

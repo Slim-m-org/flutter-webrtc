@@ -34,6 +34,13 @@ class FlutterVideoRenderer;
 class FlutterRTCDataChannelObserver;
 class FlutterPeerConnectionObserver;
 
+/// The receiver of the section [mid], by [id] only where that is not known; see
+/// receiving_receiver.h.
+libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver> ReceiverForSection(
+    RTCPeerConnection* pc,
+    const std::string& mid,
+    const std::string& id);
+
 class FlutterWebRTCBase {
  public:
   friend class FlutterMediaStream;
@@ -74,6 +81,10 @@ class FlutterWebRTCBase {
   }
 
   virtual scoped_refptr<RTCMediaTrack> MediaTrackForId(const std::string& id);
+
+  /// The track that a call with these [params] is about: by `mid` where Dart
+  /// knows the section of a remote track, else by `trackId` as before.
+  scoped_refptr<RTCMediaTrack> MediaTrackForCall(const EncodableMap& params);
 
   std::string GenerateUUID();
 
@@ -131,10 +142,6 @@ class FlutterWebRTCBase {
   EventChannelProxy* event_channel();
 
   libwebrtc::scoped_refptr<libwebrtc::RTCRtpSender> GetRtpSenderById(
-      RTCPeerConnection* pc,
-      std::string id);
-
-  libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver> GetRtpReceiverById(
       RTCPeerConnection* pc,
       std::string id);
 
