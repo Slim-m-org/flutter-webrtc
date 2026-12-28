@@ -13,7 +13,8 @@ class RTCRtpReceiverNative extends RTCRtpReceiver {
 
   factory RTCRtpReceiverNative.fromMap(Map<dynamic, dynamic> map,
       {required String peerConnectionId, String? mid}) {
-    var track = MediaStreamTrackNative.fromMap(map['track'], peerConnectionId);
+    var track = MediaStreamTrackNative.fromMap(map['track'], peerConnectionId,
+        mid: mid);
     var parameters = RTCRtpParameters.fromMap(map['rtpParameters']);
     return RTCRtpReceiverNative(
         map['receiverId'], track, parameters, peerConnectionId,

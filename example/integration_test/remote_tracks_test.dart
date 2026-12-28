@@ -41,4 +41,31 @@ void main() {
       }
     });
   });
+
+  // Needs a microphone that hears something.
+  testWidgets('of two tracks with one id only the chosen one falls silent',
+      (tester) async {
+    await tester.runAsync(() async {
+      expect(await soundOfTracksThatShareAnId(), {
+        'at first': (true, true),
+        'theirs at volume 0': (false, true),
+        'theirs disabled': (false, true),
+        'mine at volume 0': (true, false),
+        'mine disabled': (true, false),
+        'all on again': (true, true),
+        'mine gone, theirs at volume 0': (false, false),
+      });
+    });
+  });
+
+  // Newer versions of WebRTC may announce the track again for its stream.
+  testWidgets('a track that gains a stream later still obeys its first event',
+      (tester) async {
+    await tester.runAsync(() async {
+      final (without, withStream, heard) = await trackThatGainsAStream();
+      expect(without, 1);
+      expect(withStream, lessThanOrEqualTo(1));
+      expect(heard, [true, false, true]);
+    });
+  });
 }

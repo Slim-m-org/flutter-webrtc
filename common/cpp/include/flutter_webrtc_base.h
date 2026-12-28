@@ -82,6 +82,10 @@ class FlutterWebRTCBase {
 
   virtual scoped_refptr<RTCMediaTrack> MediaTrackForId(const std::string& id);
 
+  /// The track that a call with these [params] is about: by `mid` where Dart
+  /// knows the section of a remote track, else by `trackId` as before.
+  scoped_refptr<RTCMediaTrack> MediaTrackForCall(const EncodableMap& params);
+
   std::string GenerateUUID();
 
   // Windows: the index of the default call device (console for playout,

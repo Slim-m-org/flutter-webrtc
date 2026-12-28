@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:webrtc_interface/webrtc_interface.dart';
 
+import 'package:flutter_webrtc/src/native/audio_management.dart';
 import 'package:flutter_webrtc/src/native/frame_cryptor_impl.dart';
 import 'package:flutter_webrtc/src/native/rtc_peerconnection_impl.dart';
 
@@ -27,9 +28,9 @@ void main() {
 
   RTCTrackEvent trackEvent({required String? mid}) {
     const track = {
-      'id': 'camera',
-      'label': 'camera',
-      'kind': 'video',
+      'id': 'voice',
+      'label': 'voice',
+      'kind': 'audio',
       'enabled': true,
     };
     const parameters = {
@@ -40,7 +41,7 @@ void main() {
       'codecs': [],
     };
     const receiver = {
-      'receiverId': 'camera',
+      'receiverId': 'voice',
       'track': track,
       'rtpParameters': parameters,
     };
@@ -90,6 +91,34 @@ void main() {
     expect(await sectionsAskedFor(event.receiver!), ['4', '4']);
     calls.clear();
     expect(await sectionsAskedFor(event.transceiver!.receiver), ['4', '4']);
+  });
+
+  /// The arguments of a volume and an enabled change, without the changes.
+  Future<List<Map>> tracksAskedFor(MediaStreamTrack track) async {
+    calls.clear();
+    await NativeAudioManagement.setVolume(0.5, track);
+    track.enabled = false;
+    await pumpEventQueue();
+    return [
+      for (final call in calls)
+        {...call.arguments as Map}
+          ..remove('volume')
+          ..remove('enabled'),
+    ];
+  }
+
+  test('volume and enabled reach the track of the event in its section',
+      () async {
+    final event = trackEvent(mid: '4');
+    const own = {'trackId': 'voice', 'peerConnectionId': 'pc', 'mid': '4'};
+    expect(await tracksAskedFor(event.track), [own, own]);
+    expect(await tracksAskedFor(event.receiver!.track!), [own, own]);
+  });
+
+  test('a track without a known section is asked for by its id', () async {
+    const byId = {'trackId': 'voice', 'peerConnectionId': 'pc'};
+    expect(await tracksAskedFor(trackEvent(mid: null).track), [byId, byId]);
+    expect(await tracksAskedFor(trackEvent(mid: '').track), [byId, byId]);
   });
 
   test('a receiver without a known section is asked for by its id', () async {

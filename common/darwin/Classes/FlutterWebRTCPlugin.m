@@ -877,7 +877,9 @@ static void FlutterWebRTCApplyFieldTrials(void) {
     NSNumber* enabled = argsMap[@"enabled"];
     NSString* peerConnectionId = argsMap[@"peerConnectionId"];
 
-    RTCMediaStreamTrack* track = [self trackForId:trackId peerConnectionId:peerConnectionId];
+    RTCMediaStreamTrack* track = [self remoteTrackOfSection:argsMap[@"mid"]
+                                           peerConnectionId:peerConnectionId]
+                                     ?: [self trackForId:trackId peerConnectionId:peerConnectionId];
     if (track != nil) {
       track.isEnabled = enabled.boolValue;
     }
@@ -1276,7 +1278,9 @@ static void FlutterWebRTCApplyFieldTrials(void) {
     NSNumber* volume = argsMap[@"volume"];
     NSString* peerConnectionId = argsMap[@"peerConnectionId"];
 
-    RTCMediaStreamTrack* track = [self trackForId:trackId peerConnectionId:peerConnectionId];
+    RTCMediaStreamTrack* track = [self remoteTrackOfSection:argsMap[@"mid"]
+                                           peerConnectionId:peerConnectionId]
+                                     ?: [self trackForId:trackId peerConnectionId:peerConnectionId];
     if (track != nil && [track isKindOfClass:[RTCAudioTrack class]]) {
       RTCAudioTrack* audioTrack = (RTCAudioTrack*)track;
       RTCAudioSource* audioSource = audioTrack.source;
@@ -2112,6 +2116,15 @@ static void FlutterWebRTCApplyFieldTrials(void) {
     }
 
     return audioTrackId;
+}
+
+// Two remote tracks can share an id, a media section is one's own.
+- (RTCMediaStreamTrack*)remoteTrackOfSection:(NSString*)mid
+                            peerConnectionId:(NSString*)peerConnectionId {
+  if (![peerConnectionId isKindOfClass:[NSString class]]) {
+    return nil;
+  }
+  return [self getRtpReceiverOfSection:self.peerConnections[peerConnectionId] mid:mid].track;
 }
 
 - (RTCMediaStreamTrack*)trackForId:(NSString*)trackId peerConnectionId:(NSString*)peerConnectionId {

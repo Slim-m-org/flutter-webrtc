@@ -7,6 +7,7 @@
 #include "flutter_common.h"
 #include "flutter_webrtc_base.h"
 #include "locked_map.h"
+#include "remote_tracks.h"
 #include "request_coalescer.h"
 #include "serial_executor.h"
 
@@ -43,21 +44,34 @@ class FlutterPeerConnectionObserver : public RTCPeerConnectionObserver {
 
   scoped_refptr<RTCMediaTrack> MediaTrackForId(const std::string& id);
 
+  /// Sets the volume of the section [mid], or of [track_id] without a section.
+  /// False when there is no such remote audio track.
+  bool SetVolume(const std::string& mid,
+                 const std::string& track_id,
+                 double volume);
+
+  /// The remote track of the section [mid], or null when it has ended.
+  scoped_refptr<RTCMediaTrack> TrackForSection(const std::string& mid);
+
   void RemoveStreamForId(const std::string& id);
 
  private:
-  void RememberRemoteTrack(scoped_refptr<RTCMediaTrack> track);
+  using RemoteTrack = RemoteTracks<scoped_refptr<RTCMediaTrack>>::Entry;
+  void RememberRemoteTrack(const std::string& mid,
+                           scoped_refptr<RTCMediaTrack> track);
   void ForgetRemoteTrack(const std::string& id);
+  /// The name RenderMix knows [track] by.
+  std::string MixKey(const RemoteTrack& track) const;
 
   std::unique_ptr<EventChannelProxy> event_channel_;
   scoped_refptr<RTCPeerConnection> peerconnection_;
   // Written on libwebrtc's signaling thread, read on the platform thread.
   LockedMap<std::string, scoped_refptr<RTCMediaStream>> remote_streams_;
-  // Remote tracks indexed by id. `remote_streams_` is only populated by
+  // `remote_streams_` is only populated by
   // OnAddStream, which never fires under Unified Plan, so it cannot be used to
   // resolve receiver tracks. Entries are dropped in OnRemoveTrack and, at the
   // latest, when this observer is destroyed with the peer connection.
-  LockedMap<std::string, scoped_refptr<RTCMediaTrack>> remote_tracks_;
+  RemoteTracks<scoped_refptr<RTCMediaTrack>> remote_tracks_;
   FlutterWebRTCBase* base_;
   std::string id_;
 };

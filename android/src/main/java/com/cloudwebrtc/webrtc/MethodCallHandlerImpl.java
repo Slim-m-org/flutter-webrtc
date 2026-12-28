@@ -75,6 +75,7 @@ import org.webrtc.PeerConnectionFactory;
 import org.webrtc.PeerConnectionFactory.InitializationOptions;
 import org.webrtc.PeerConnectionFactory.Options;
 import org.webrtc.RtpCapabilities;
+import org.webrtc.RtpReceiver;
 import org.webrtc.RtpSender;
 import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
@@ -706,7 +707,7 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
         String trackId = call.argument("trackId");
         Boolean enabled = call.argument("enabled");
         String peerConnectionId = call.argument("peerConnectionId");
-        mediaStreamTrackSetEnabled(trackId, enabled, peerConnectionId);
+        mediaStreamTrackSetEnabled(trackId, enabled, call.argument("mid"), peerConnectionId);
         result.success(null);
         break;
       }
@@ -894,7 +895,7 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
         String trackId = call.argument("trackId");
         double volume = call.argument("volume");
         String peerConnectionId = call.argument("peerConnectionId");
-        mediaStreamTrackSetVolume(trackId, volume, peerConnectionId);
+        mediaStreamTrackSetVolume(trackId, volume, call.argument("mid"), peerConnectionId);
         result.success(null);
         break;
       }
@@ -1764,6 +1765,15 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     return stream;
   }
 
+  /** The remote track of a media section; two of them can share an id, but not a section. */
+  @Nullable
+  private MediaStreamTrack getTrackOfSection(@Nullable String mid, @Nullable String peerConnectionId) {
+    PeerConnectionObserver pco =
+        peerConnectionId == null ? null : mPeerConnectionObservers.get(peerConnectionId);
+    RtpReceiver receiver = pco == null ? null : pco.getReceiverOfSection(mid);
+    return receiver == null ? null : receiver.track();
+  }
+
   public MediaStreamTrack getTrackForId(String trackId, String peerConnectionId) {
     LocalTrack localTrack;
     synchronized (localTracks) {
@@ -1912,8 +1922,12 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     }
   }
 
-  public void mediaStreamTrackSetEnabled(final String id, final boolean enabled, String peerConnectionId) {
-    MediaStreamTrack track = getTrackForId(id, peerConnectionId);
+  public void mediaStreamTrackSetEnabled(final String id, final boolean enabled,
+                                         @Nullable String mid, String peerConnectionId) {
+    MediaStreamTrack track = getTrackOfSection(mid, peerConnectionId);
+    if (track == null) {
+      track = getTrackForId(id, peerConnectionId);
+    }
 
     if (track == null) {
       Log.d(TAG, "mediaStreamTrackSetEnabled() track is null");
@@ -1924,8 +1938,12 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     track.setEnabled(enabled);
   }
 
-  public void mediaStreamTrackSetVolume(final String id, final double volume, String peerConnectionId) {
-    MediaStreamTrack track = getTrackForId(id, null);
+  public void mediaStreamTrackSetVolume(final String id, final double volume,
+                                        @Nullable String mid, String peerConnectionId) {
+    MediaStreamTrack track = getTrackOfSection(mid, peerConnectionId);
+    if (track == null) {
+      track = getTrackForId(id, null);
+    }
     if (track instanceof AudioTrack) {
       Log.d(TAG, "setVolume(): " + id + "," + volume);
       try {

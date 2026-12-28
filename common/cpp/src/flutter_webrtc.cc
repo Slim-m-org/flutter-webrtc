@@ -487,9 +487,8 @@ void FlutterWebRTC::HandleMethodCall(
     }
     const EncodableMap params =
         GetValue<EncodableMap>(*method_call.arguments());
-    const std::string track_id = findString(params, "trackId");
     const EncodableValue enable = findEncodableValue(params, "enabled");
-    RTCMediaTrack* track = MediaTrackForId(track_id);
+    auto track = MediaTrackForCall(params);
     if (track != nullptr) {
       track->set_enabled(GetValue<bool>(enable));
     }
@@ -684,7 +683,7 @@ void FlutterWebRTC::HandleMethodCall(
       return;
     }
 
-    RTCMediaTrack* track = MediaTrackForId(trackId);
+    auto track = MediaTrackForCall(params);
     if (nullptr == track) {
       result->Error("setVolume", "setVolume() Unable to find provided track");
       return;
@@ -697,8 +696,11 @@ void FlutterWebRTC::HandleMethodCall(
       return;
     }
 
-    if (!RenderMix::Instance()->SetGain(trackId, volume.value())) {
-      static_cast<RTCAudioTrack*>(track)->SetVolume(volume.value());
+    auto observer =
+        PeerConnectionObserversForId(findString(params, "peerConnectionId"));
+    if (!observer || !observer->SetVolume(findString(params, "mid"), trackId,
+                                          volume.value())) {
+      static_cast<RTCAudioTrack*>(track.get())->SetVolume(volume.value());
     }
 
     result->Success();

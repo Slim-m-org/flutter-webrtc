@@ -23,7 +23,8 @@ class RTCTrackEventNative extends RTCTrackEvent {
         RTCRtpReceiverNative.fromMap(map['receiver'],
             peerConnectionId: peerConnectionId, mid: map['transceiver']['mid']),
         streams,
-        MediaStreamTrackNative.fromMap(map['track'], peerConnectionId),
+        MediaStreamTrackNative.fromMap(map['track'], peerConnectionId,
+            mid: map['transceiver']['mid']),
         RTCRtpTransceiverNative.fromMap(map['transceiver'],
             peerConnectionId: peerConnectionId));
   }

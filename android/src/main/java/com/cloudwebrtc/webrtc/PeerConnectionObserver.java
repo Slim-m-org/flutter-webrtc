@@ -259,7 +259,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   }
 
   @Nullable
-  private RtpReceiver getReceiverOfSection(@Nullable String mid) {
+  RtpReceiver getReceiverOfSection(@Nullable String mid) {
     RtpTransceiver transceiver = mid == null ? null : transceiversBySection.get(mid);
     return transceiver == null ? null : transceiver.getReceiver();
   }

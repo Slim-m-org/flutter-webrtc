@@ -6,6 +6,7 @@
 #include "flutter_data_channel.h"
 #include "flutter_frame_capturer.h"
 #include "flutter_render_mix.h"
+#include "receiving_receiver.h"
 #include "rtc_dtmf_sender.h"
 #include "rtc_rtp_parameters.h"
 
@@ -1281,24 +1282,42 @@ void FlutterPeerConnection::RemoveTrack(
 }
 
 FlutterPeerConnectionObserver::~FlutterPeerConnectionObserver() {
-  for (const auto& track : remote_tracks_.Values()) {
-    RenderMix::Instance()->TrackRemoved(track->id().std_string());
+  for (const auto& track : remote_tracks_.All()) {
+    RenderMix::Instance()->TrackRemoved(MixKey(track));
   }
 }
 
+std::string FlutterPeerConnectionObserver::MixKey(
+    const RemoteTrack& track) const {
+  return track.mid.empty() ? track.id : id_ + "/" + track.mid;
+}
+
 void FlutterPeerConnectionObserver::RememberRemoteTrack(
+    const std::string& mid,
     scoped_refptr<RTCMediaTrack> track) {
-  const std::string id = track->id().std_string();
-  remote_tracks_.Set(id, track);
+  const RemoteTrack entry{mid, track->id().std_string(), track};
+  remote_tracks_.Add(entry);
   if (track->kind().std_string() == "audio") {
     RenderMix::Instance()->TrackAdded(
-        id, scoped_refptr<RTCAudioTrack>(static_cast<RTCAudioTrack*>(track.get())));
+        MixKey(entry), scoped_refptr<RTCAudioTrack>(
+                           static_cast<RTCAudioTrack*>(track.get())));
   }
 }
 
 void FlutterPeerConnectionObserver::ForgetRemoteTrack(const std::string& id) {
-  remote_tracks_.Erase(id);
-  RenderMix::Instance()->TrackRemoved(id);
+  const auto ended = remote_tracks_.RemoveEnded(id, [&] {
+    std::vector<std::string> mids;
+    const auto transceivers = peerconnection_->transceivers().std_vector();
+    for (const auto& transceiver : transceivers) {
+      if (IsReceiving(*transceiver)) {
+        mids.push_back(transceiver->mid().std_string());
+      }
+    }
+    return mids;
+  });
+  for (const auto& track : ended) {
+    RenderMix::Instance()->TrackRemoved(MixKey(track));
+  }
 }
 
 FlutterPeerConnectionObserver::FlutterPeerConnectionObserver(
@@ -1422,8 +1441,9 @@ void FlutterPeerConnectionObserver::OnAddTrack(
     vector<scoped_refptr<RTCMediaStream>> streams,
     scoped_refptr<RTCRtpReceiver> receiver) {
   auto track = receiver->track();
-  if (track.get()) {
-    RememberRemoteTrack(track);
+  // Under Unified Plan OnTrack came first and knows the section.
+  if (track.get() && remote_tracks_.WithId(track->id().std_string()).empty()) {
+    RememberRemoteTrack(std::string(), track);
   }
 
   std::vector<scoped_refptr<RTCMediaStream>> mediaStreams;
@@ -1456,7 +1476,7 @@ void FlutterPeerConnectionObserver::OnTrack(
   auto receiver = transceiver->receiver();
   auto track = receiver->track();
   if (track.get()) {
-    RememberRemoteTrack(track);
+    RememberRemoteTrack(transceiver->mid().std_string(), track);
   }
   EncodableMap params;
   EncodableList streams_info;
@@ -1553,7 +1573,7 @@ scoped_refptr<RTCMediaStream> FlutterPeerConnectionObserver::MediaStreamForId(
 
 scoped_refptr<RTCMediaTrack> FlutterPeerConnectionObserver::MediaTrackForId(
     const std::string& id) {
-  auto found = remote_tracks_.Find(id);
+  auto found = remote_tracks_.Find(std::string(), id).track;
   if (found.get()) {
     return found;
   }
@@ -1573,6 +1593,19 @@ scoped_refptr<RTCMediaTrack> FlutterPeerConnectionObserver::MediaTrackForId(
     }
   }
   return nullptr;
+}
+
+scoped_refptr<RTCMediaTrack> FlutterPeerConnectionObserver::TrackForSection(
+    const std::string& mid) {
+  return remote_tracks_.Find(mid, std::string()).track;
+}
+
+bool FlutterPeerConnectionObserver::SetVolume(const std::string& mid,
+                                              const std::string& track_id,
+                                              double volume) {
+  const auto found = remote_tracks_.Find(mid, track_id);
+  return found.track.get() &&
+         RenderMix::Instance()->SetGain(MixKey(found), volume);
 }
 
 void FlutterPeerConnectionObserver::RemoveStreamForId(const std::string& id) {
