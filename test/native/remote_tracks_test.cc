@@ -1,6 +1,5 @@
 #include <memory>
 #include <string>
-#include <vector>
 
 #include "check.h"
 #include "remote_tracks.h"
@@ -13,9 +12,17 @@ std::shared_ptr<int> Person(int number) {
   return std::make_shared<int>(number);
 }
 
-std::vector<std::string> NotAsked() {
+bool Receives() {
+  return true;
+}
+
+bool Ended() {
+  return false;
+}
+
+bool NotAsked() {
   CHECK(false);
-  return {};
+  return true;
 }
 
 }  // namespace
@@ -33,14 +40,13 @@ TEST(RemoteTracks_ASectionTellsTwoWithOneIdApart) {
 
 TEST(RemoteTracks_OnlyTheEndedOneOfTwoWithOneIdGoes) {
   Tracks tracks;
-  tracks.Add({"0", "ann", Person(1)});
-  tracks.Add({"1", "ann", Person(2)});
-  const auto ended = tracks.RemoveEnded(
-      "ann", [] { return std::vector<std::string>{"0", "7"}; });
+  tracks.Add({"0", "ann", Person(1), Receives});
+  tracks.Add({"1", "ann", Person(2), Ended});
+  const auto ended = tracks.RemoveEnded("ann");
   CHECK(ended.size() == 1 && ended[0].mid == "1");
   CHECK(!tracks.Find("1", "ann").track);
   CHECK(*tracks.Find("0", "ann").track == 1);
-  CHECK(tracks.RemoveEnded("ann", NotAsked).size() == 1);
+  CHECK(tracks.RemoveEnded("ann").size() == 1);
   CHECK(tracks.All().empty());
 }
 
@@ -56,9 +62,9 @@ TEST(RemoteTracks_WithoutSectionsTheIdDecides) {
   Tracks tracks;
   tracks.Add({"", "ann", Person(1)});
   tracks.Add({"", "ben", Person(2)});
-  tracks.Add({"", "ann", Person(3)});
+  tracks.Add({"", "ann", Person(3), NotAsked});
   CHECK(tracks.All().size() == 2);
   CHECK(*tracks.Find("", "ann").track == 3);
-  CHECK(tracks.RemoveEnded("ann", NotAsked).size() == 1);
+  CHECK(tracks.RemoveEnded("ann").size() == 1);
   CHECK(*tracks.Find("", "ben").track == 2);
 }

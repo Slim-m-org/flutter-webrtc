@@ -2,6 +2,7 @@
 #define FLUTTER_WEBRTC_REMOTE_TRACKS_H_
 
 #include <algorithm>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -21,6 +22,8 @@ class RemoteTracks {
     std::string mid;
     std::string id;
     Track track{};
+    /// Whether media still arrives in the section; only asked where ids clash.
+    std::function<bool()> is_receiving;
   };
 
   void Add(Entry entry) {
@@ -30,20 +33,13 @@ class RemoteTracks {
   }
 
   /// Drops the tracks with [id] that ended and returns them. libwebrtc names
-  /// only the id, so where two share it [receiving_mids] tells which sections
-  /// still receive; it is not asked otherwise, a Plan B connection has none.
-  template <typename ReceivingMids>
-  std::vector<Entry> RemoveEnded(const std::string& id,
-                                 const ReceivingMids& receiving_mids) {
+  /// only the id, so where two share it each is asked whether it receives.
+  std::vector<Entry> RemoveEnded(const std::string& id) {
     auto ended = WithId(id);
     if (ended.size() > 1) {
-      const std::vector<std::string> receiving = receiving_mids();
       ended.erase(std::remove_if(ended.begin(), ended.end(),
-                                 [&](const Entry& entry) {
-                                   return std::find(receiving.begin(),
-                                                    receiving.end(),
-                                                    entry.mid) !=
-                                          receiving.end();
+                                 [](const Entry& entry) {
+                                   return entry.is_receiving();
                                  }),
                   ended.end());
     }

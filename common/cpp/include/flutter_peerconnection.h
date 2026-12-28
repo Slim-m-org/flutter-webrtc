@@ -57,7 +57,7 @@ class FlutterPeerConnectionObserver : public RTCPeerConnectionObserver {
 
  private:
   using RemoteTrack = RemoteTracks<scoped_refptr<RTCMediaTrack>>::Entry;
-  void RememberRemoteTrack(const std::string& mid,
+  void RememberRemoteTrack(scoped_refptr<RTCRtpTransceiver> transceiver,
                            scoped_refptr<RTCMediaTrack> track);
   void ForgetRemoteTrack(const std::string& id);
   /// The name RenderMix knows [track] by.

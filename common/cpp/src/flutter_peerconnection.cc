@@ -1293,9 +1293,12 @@ std::string FlutterPeerConnectionObserver::MixKey(
 }
 
 void FlutterPeerConnectionObserver::RememberRemoteTrack(
-    const std::string& mid,
+    scoped_refptr<RTCRtpTransceiver> transceiver,
     scoped_refptr<RTCMediaTrack> track) {
-  const RemoteTrack entry{mid, track->id().std_string(), track};
+  const RemoteTrack entry{
+      transceiver.get() ? transceiver->mid().std_string() : std::string(),
+      track->id().std_string(), track,
+      [transceiver] { return transceiver.get() && IsReceiving(*transceiver); }};
   remote_tracks_.Add(entry);
   if (track->kind().std_string() == "audio") {
     RenderMix::Instance()->TrackAdded(
@@ -1305,16 +1308,8 @@ void FlutterPeerConnectionObserver::RememberRemoteTrack(
 }
 
 void FlutterPeerConnectionObserver::ForgetRemoteTrack(const std::string& id) {
-  const auto ended = remote_tracks_.RemoveEnded(id, [&] {
-    std::vector<std::string> mids;
-    const auto transceivers = peerconnection_->transceivers().std_vector();
-    for (const auto& transceiver : transceivers) {
-      if (IsReceiving(*transceiver)) {
-        mids.push_back(transceiver->mid().std_string());
-      }
-    }
-    return mids;
-  });
+  // Not through the connection, which may be closing on another thread.
+  const auto ended = remote_tracks_.RemoveEnded(id);
   for (const auto& track : ended) {
     RenderMix::Instance()->TrackRemoved(MixKey(track));
   }
@@ -1443,7 +1438,7 @@ void FlutterPeerConnectionObserver::OnAddTrack(
   auto track = receiver->track();
   // Under Unified Plan OnTrack came first and knows the section.
   if (track.get() && remote_tracks_.WithId(track->id().std_string()).empty()) {
-    RememberRemoteTrack(std::string(), track);
+    RememberRemoteTrack(nullptr, track);
   }
 
   std::vector<scoped_refptr<RTCMediaStream>> mediaStreams;
@@ -1476,7 +1471,7 @@ void FlutterPeerConnectionObserver::OnTrack(
   auto receiver = transceiver->receiver();
   auto track = receiver->track();
   if (track.get()) {
-    RememberRemoteTrack(transceiver->mid().std_string(), track);
+    RememberRemoteTrack(transceiver, track);
   }
   EncodableMap params;
   EncodableList streams_info;
