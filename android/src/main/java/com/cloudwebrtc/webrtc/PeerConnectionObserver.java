@@ -61,9 +61,20 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   private final RemoteTrackRegistry<MediaStreamTrack> remoteTracks =
       new RemoteTrackRegistry<>();
   final Map<String, RtpTransceiver> transceivers = new HashMap<>();
+  /**
+   * The transceiver that last started receiving, by receiver id.
+   *
+   * <p>WebRTC keeps these wrappers alive until the connection is disposed, while every
+   * PeerConnection.getTransceivers() disposes the wrappers of the call before it. So this is the
+   * only way to a transceiver that is safe on WebRTC's own thread, where an exception ends the app.
+   *
+   * <p>A track that is removed and added again can get a second receiver with the same id; the
+   * first one stays in getReceivers() but no longer receives anything.
+   */
+  private final Map<String, RtpTransceiver> receivingTransceivers = new ConcurrentHashMap<>();
   private final StateProvider stateProvider;
   private final EventChannel eventChannel;
-  private EventChannel.EventSink eventSink;
+  private volatile EventChannel.EventSink eventSink;
 
   PeerConnectionObserver(PeerConnection.RTCConfiguration configuration, StateProvider stateProvider, BinaryMessenger messenger, String id) {
     this.configuration = configuration;
@@ -107,6 +118,7 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     peerConnection.close();
     remoteStreams.clear();
     remoteTracks.clear();
+    receivingTransceivers.clear();
     // The data channels stay registered until dispose() so that their event
     // channel handlers can be released there. Closing the peer connection
     // already closes them.
@@ -237,7 +249,17 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     return null;
   }
 
+  @Nullable
+  private RtpReceiver getReceivingReceiver(String id) {
+    RtpTransceiver transceiver = receivingTransceivers.get(id);
+    return transceiver == null ? null : transceiver.getReceiver();
+  }
+
   RtpReceiver getRtpReceiverById(String id) {
+    RtpReceiver receiving = getReceivingReceiver(id);
+    if (receiving != null) {
+      return receiving;
+    }
     List<RtpReceiver> receivers = peerConnection.getReceivers();
     for (RtpReceiver receiver : receivers) {
       if (id.equals(receiver.id())) {
@@ -314,6 +336,21 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     result.success(params.toMap());
   }
 
+  @Nullable
+  private RtpReceiver getReceiverForTrack(String trackId) {
+    // WebRTC gives a remote track the id of its receiver.
+    RtpReceiver receiving = getReceivingReceiver(trackId);
+    if (receiving != null) {
+      return receiving;
+    }
+    for (RtpReceiver receiver : peerConnection.getReceivers()) {
+      if (receiver.track() != null && trackId.equals(receiver.track().id())) {
+        return receiver;
+      }
+    }
+    return null;
+  }
+
   void getStatsForTrack(String trackId, Result result) {
     if (trackId == null || trackId.isEmpty()) {
       resultError("peerConnectionGetStats", "MediaStreamTrack not found for id: " + trackId, result);
@@ -321,19 +358,13 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     }
 
     RtpSender sender = null;
-    RtpReceiver receiver = null;
     for (RtpSender s : peerConnection.getSenders()) {
       if (s.track() != null && trackId.equals(s.track().id())) {
         sender = s;
         break;
       }
     }
-    for (RtpReceiver r : peerConnection.getReceivers()) {
-      if (r.track() != null && trackId.equals(r.track().id())) {
-        receiver = r;
-        break;
-      }
-    }
+    RtpReceiver receiver = getReceiverForTrack(trackId);
     if (sender != null) {
       peerConnection.getStats(sender, rtcStatsReport -> handleStatsReport(rtcStatsReport, result));
     } else if (receiver != null) {
@@ -432,7 +463,6 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     }
 
     if (streamUID == null) {
-      streamUID = stateProvider.getNextStreamUUID();
       remoteStreams.put(streamId, mediaStream);
     }
 
@@ -483,8 +513,10 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   }
 
   void sendEvent(ConstraintsMap event) {
-    if (eventSink != null) {
-      eventSink.success(event.toMap());
+    // Read once: the platform thread clears the field while WebRTC's thread is here.
+    EventChannel.EventSink sink = eventSink;
+    if (sink != null) {
+      sink.success(event.toMap());
     }
   }
 
@@ -506,8 +538,28 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     sendEvent(params);
   }
 
+  /**
+   * An error caught in a WebRTC callback (see SafePeerConnectionObserver):
+   * logged, and sent to Dart, which reports it through FlutterError.
+   */
+  void reportNativeError(String where, Throwable error) {
+    Log.e(TAG, "PeerConnection observer " + where + " failed", error);
+    try {
+      ConstraintsMap params = new ConstraintsMap();
+      params.putString("event", "nativeError");
+      params.putString("where", where);
+      params.putString("error", error.toString());
+      params.putString("stack", Log.getStackTraceString(error));
+      sendEvent(params);
+    } catch (Throwable e) {
+      Log.e(TAG, "PeerConnection observer could not report an error", e);
+    }
+  }
+
   @Override
   public void onTrack(RtpTransceiver transceiver) {
+    // WebRTC calls onAddTrack for the same receiver right after this.
+    receivingTransceivers.put(transceiver.getReceiver().id(), transceiver);
   }
 
   @Override
@@ -553,16 +605,9 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     params.putMap("receiver", rtpReceiverToMap(receiver));
 
     if (this.configuration.sdpSemantics == PeerConnection.SdpSemantics.UNIFIED_PLAN) {
-      List<RtpTransceiver> transceivers = peerConnection.getTransceivers();
-      for (RtpTransceiver transceiver : transceivers) {
-        if (transceiver.getReceiver() != null && receiver.id().equals(transceiver.getReceiver().id())) {
-          String transceiverId = transceiver.getMid();
-          if (null == transceiverId) {
-            transceiverId = stateProvider.getNextStreamUUID();
-            this.transceivers.put(transceiverId,transceiver);
-          }
-          params.putMap("transceiver", transceiverToMap(transceiverId, transceiver));
-        }
+      RtpTransceiver transceiver = receivingTransceivers.get(receiver.id());
+      if (transceiver != null) {
+        params.putMap("transceiver", transceiverToMap(transceiver.getMid(), transceiver));
       }
     }
     sendEvent(params);
@@ -1247,6 +1292,10 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
   protected MediaStreamTrack getTransceiversTrack(String trackId) {
     if (this.configuration.sdpSemantics != PeerConnection.SdpSemantics.UNIFIED_PLAN) {
       return null;
+    }
+    RtpReceiver receiving = getReceivingReceiver(trackId);
+    if (receiving != null) {
+      return receiving.track();
     }
     MediaStreamTrack track = null;
     List<RtpTransceiver> transceivers = peerConnection.getTransceivers();
