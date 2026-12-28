@@ -30,6 +30,14 @@ void main() {
     });
   });
 
+  testWidgets('connections that close while transceivers are added',
+      (tester) async {
+    await tester.runAsync(() async {
+      final (asked, answered, _) = await closeConnectionsWhileAdding();
+      expect(answered, asked);
+    });
+  });
+
   testWidgets('nothing is left of a call that ended', (tester) async {
     await tester.runAsync(() async {
       expect(await soundsLeftOfEndedCalls(), 0);

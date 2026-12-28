@@ -143,6 +143,33 @@ Future<int> soundsLeftOfEndedCalls({int calls = 10}) async {
   return left;
 }
 
+/// Closes connections while transceivers are being added to them. Returns how
+/// many were asked for, how many calls got an answer, good or bad, and how
+/// many transceivers were added.
+Future<(int, int, int)> closeConnectionsWhileAdding({int rounds = 50}) async {
+  var asked = 0;
+  var added = 0;
+  var refused = 0;
+  final answers = <Future<void>>[];
+  for (var round = 0; round < rounds; round++) {
+    final connection = await createPeerConnection(_config);
+    for (var i = 0; i < 4; i++) {
+      asked++;
+      answers.add(connection
+          .addTransceiver(
+            kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
+            init:
+                RTCRtpTransceiverInit(direction: TransceiverDirection.SendOnly),
+          )
+          .then((_) => added++, onError: (_) => refused++));
+    }
+    await connection.close();
+    await connection.dispose();
+  }
+  await Future.wait(answers).timeout(_patience, onTimeout: () => []);
+  return (asked, added + refused, added);
+}
+
 /// Removes an incoming audio track and adds it again in a new media section, as
 /// a server may on a new subscription. Returns by how much the packet counter in
 /// its statistics grows in a second, before and after; needs a microphone.

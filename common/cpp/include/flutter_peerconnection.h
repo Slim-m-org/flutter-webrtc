@@ -1,13 +1,17 @@
 #ifndef FLUTTER_WEBRTC_RTC_PEER_CONNECTION_HXX
 #define FLUTTER_WEBRTC_RTC_PEER_CONNECTION_HXX
 
+#include <functional>
+#include <memory>
 #include <mutex>
 #include <tuple>
+#include <vector>
 
 #include "flutter_common.h"
 #include "flutter_webrtc_base.h"
 #include "closing_gate.h"
 #include "locked_map.h"
+#include "pending_answer.h"
 #include "remote_tracks.h"
 #include "request_coalescer.h"
 #include "serial_executor.h"
@@ -83,6 +87,7 @@ class FlutterPeerConnectionObserver : public RTCPeerConnectionObserver {
 class FlutterPeerConnection {
  public:
   FlutterPeerConnection(FlutterWebRTCBase* base) : base_(base) {}
+  ~FlutterPeerConnection();
 
   void CreateRTCPeerConnection(const EncodableMap& configuration,
                                const EncodableMap& constraints,
@@ -225,16 +230,30 @@ class FlutterPeerConnection {
                    std::unique_ptr<MethodResultProxy> result);
 
  private:
-  /// Closes [pc] once no statistics are being read from it.
+  using Answer = PendingAnswer<MethodResultProxy>;
+  std::shared_ptr<Answer> AnswerFor(
+      const std::string& call,
+      std::vector<std::shared_ptr<MethodResultProxy>> waiters) const;
+
+  /// Runs [add], which publishes something on [pc] and can block for long.
+  /// Where the platform thread draws the windows it runs on a worker, and is
+  /// dropped when [pc] closes first.
+  void RunAdding(RTCPeerConnection* pc, std::function<void()> add);
+
+  /// Closes [pc] once no other thread is using it.
   void CloseConnection(RTCPeerConnection* pc);
 
   FlutterWebRTCBase* base_;
   // One per connection in `base_->peerconnections_`, on the platform thread.
   std::map<RTCPeerConnection*, std::shared_ptr<ClosingGate>> gates_;
+  // Shared, as WebRTC drops the last collections after this object is gone.
+  const std::shared_ptr<ClosingGate> answering_ =
+      std::make_shared<ClosingGate>();
 
   using StatsKey = std::tuple<RTCPeerConnection*, std::string, std::string>;
   RequestCoalescer<StatsKey, std::shared_ptr<MethodResultProxy>> stats_requests_;
-  // Last member, so its worker is joined before the requests it reads go.
+  // Last members, so their workers are joined before what they use goes.
+  SerialExecutor adding_executor_;
   SerialExecutor stats_executor_;
 };
 

@@ -22,13 +22,13 @@ class ClosingGate {
     return true;
   }
 
-  /// Runs `close` after the use under way; none starts from here on.
-  template <typename Close>
-  void CloseWith(const Close& close) {
+  /// Runs `closing` after the use under way; none starts from here on.
+  template <typename Closing>
+  void CloseWith(const Closing& closing) {
     // Before the lock, so that queued uses cannot keep getting in first.
     closed_ = true;
     std::lock_guard<std::mutex> lock(mutex_);
-    close();
+    closing();
   }
 
  private:
