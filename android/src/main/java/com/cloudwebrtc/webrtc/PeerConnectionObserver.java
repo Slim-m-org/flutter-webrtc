@@ -463,7 +463,6 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     }
 
     if (streamUID == null) {
-      streamUID = stateProvider.getNextStreamUUID();
       remoteStreams.put(streamId, mediaStream);
     }
 
@@ -537,6 +536,24 @@ class PeerConnectionObserver implements PeerConnection.Observer, EventChannel.St
     params.putString("event", "onRemoveStream");
     params.putString("streamId", streamId);
     sendEvent(params);
+  }
+
+  /**
+   * An error caught in a WebRTC callback (see SafePeerConnectionObserver):
+   * logged, and sent to Dart, which reports it through FlutterError.
+   */
+  void reportNativeError(String where, Throwable error) {
+    Log.e(TAG, "PeerConnection observer " + where + " failed", error);
+    try {
+      ConstraintsMap params = new ConstraintsMap();
+      params.putString("event", "nativeError");
+      params.putString("where", where);
+      params.putString("error", error.toString());
+      params.putString("stack", Log.getStackTraceString(error));
+      sendEvent(params);
+    } catch (Throwable e) {
+      Log.e(TAG, "PeerConnection observer could not report an error", e);
+    }
   }
 
   @Override
