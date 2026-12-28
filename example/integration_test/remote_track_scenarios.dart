@@ -183,6 +183,26 @@ Future<Map<String, (bool, bool)>> soundOfTracksThatShareAnId() =>
       return steps;
     });
 
+/// Shows the somebody else in a renderer while the track comes back at half the
+/// size. Returns the width in that renderer before and after; needs a camera.
+Future<(double, double)> pictureOfATrackThatSharesItsId() =>
+    _withIncoming(video: true, (call) async {
+      final theirs = await call.giveSectionAway();
+      final renderer = RTCVideoRenderer();
+      await renderer.initialize();
+      try {
+        renderer.srcObject = theirs.streams.first;
+        await Future<void>.delayed(const Duration(seconds: 5));
+        final before = renderer.value.width;
+        await call.bringBack();
+        await Future<void>.delayed(const Duration(seconds: 5));
+        return (before, renderer.value.width);
+      } finally {
+        renderer.srcObject = null;
+        await renderer.dispose();
+      }
+    });
+
 /// Offers a second audio track without a stream and gives it one later. Returns
 /// how often each offer announced it, and whether it is heard, then turned to 0
 /// through its first event, then on again; needs a microphone that hears

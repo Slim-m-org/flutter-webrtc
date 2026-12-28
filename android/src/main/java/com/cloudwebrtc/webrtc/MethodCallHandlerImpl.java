@@ -1666,7 +1666,9 @@ public class MethodCallHandlerImpl implements MethodCallHandler, StateProvider {
     mainHandler.post(() -> {
       for (int i = 0; i < renders.size(); i++) {
         FlutterRTCVideoRenderer renderer = renders.valueAt(i);
-        if (renderer.checkVideoTrack(trackId, peerConnectionId)) {
+        // Somebody else's track can have the same id, but not in the same stream.
+        if (renderer.checkVideoTrack(trackId, peerConnectionId)
+            && renderer.checkMediaStream(streamId, peerConnectionId)) {
           renderer.setTrack((VideoTrack) track, streamId, peerConnectionId);
         }
       }

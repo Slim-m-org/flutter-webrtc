@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -68,4 +70,13 @@ void main() {
       expect(heard, [true, false, true]);
     });
   });
+
+  testWidgets('a picture stays when another track with its id comes',
+      (tester) async {
+    await tester.runAsync(() async {
+      final (before, after) = await pictureOfATrackThatSharesItsId();
+      expect(before, greaterThan(0));
+      expect(after, before);
+    });
+  }, skip: Platform.isLinux);
 }
