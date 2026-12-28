@@ -26,9 +26,14 @@ struct Receiver {
   Text id() const { return {name}; }
 };
 
+enum class Direction { kSendRecv, kSendOnly, kRecvOnly, kInactive, kStopped };
+
 struct Transceiver {
   std::shared_ptr<Receiver> receives;
-  bool receiving;
+  Direction fired;
+  Direction current;
+  Direction fired_direction() const { return fired; }
+  Direction current_direction() const { return current; }
   std::shared_ptr<Receiver> receiver() const { return receives; }
 };
 
@@ -36,11 +41,17 @@ struct Connection {
   std::vector<std::shared_ptr<Transceiver>> all;
   int transceiver_reads = 0;
 
-  std::shared_ptr<Receiver> Add(const std::string& id, bool receiving) {
+  std::shared_ptr<Receiver> Add(const std::string& id,
+                                Direction fired,
+                                Direction current) {
     auto receiver = std::make_shared<Receiver>(Receiver{id});
     all.push_back(
-        std::make_shared<Transceiver>(Transceiver{receiver, receiving}));
+        std::make_shared<Transceiver>(Transceiver{receiver, fired, current}));
     return receiver;
+  }
+
+  std::shared_ptr<Receiver> Add(const std::string& id, Direction agreed) {
+    return Add(id, agreed, agreed);
   }
 
   List<std::shared_ptr<Receiver>> receivers() const {
@@ -57,38 +68,48 @@ struct Connection {
   }
 };
 
-std::shared_ptr<Receiver> Find(Connection& pc, const std::string& id) {
-  return ReceivingReceiverForId(
-      pc, id, [](const Transceiver& one) { return one.receiving; });
-}
-
 TEST(ReceivingReceiver_ATrackAddedAgainIsTheNewReceiver) {
   Connection pc;
-  pc.Add("camera", false);
-  pc.Add("microphone", true);
-  auto again = pc.Add("camera", true);
-  CHECK(Find(pc, "camera") == again);
+  pc.Add("camera", Direction::kInactive);
+  pc.Add("microphone", Direction::kRecvOnly);
+  auto again = pc.Add("camera", Direction::kRecvOnly);
+  CHECK(ReceivingReceiverForId(pc, "camera") == again);
 }
 
 TEST(ReceivingReceiver_ATrackBackInItsOldPlaceIsTheOldReceiver) {
   Connection pc;
-  auto first = pc.Add("camera", true);
-  pc.Add("camera", false);
-  CHECK(Find(pc, "camera") == first);
+  auto first = pc.Add("camera", Direction::kSendRecv);
+  pc.Add("camera", Direction::kInactive);
+  CHECK(ReceivingReceiverForId(pc, "camera") == first);
 }
 
-TEST(ReceivingReceiver_TheNewestCountsBeforeAnyDirectionIsAgreed) {
+TEST(ReceivingReceiver_ATrackMovedByAnOfferIsTheNewReceiverBeforeTheAnswer) {
   Connection pc;
-  pc.Add("camera", false);
-  auto again = pc.Add("camera", false);
-  CHECK(Find(pc, "camera") == again);
+  pc.Add("camera", Direction::kInactive, Direction::kRecvOnly);
+  auto moved = pc.Add("camera", Direction::kRecvOnly, Direction::kInactive);
+  CHECK(ReceivingReceiverForId(pc, "camera") == moved);
+}
+
+TEST(ReceivingReceiver_ATrackMovedBackByAnOfferIsTheOldReceiver) {
+  Connection pc;
+  auto first =
+      pc.Add("camera", Direction::kRecvOnly, Direction::kInactive);
+  pc.Add("camera", Direction::kInactive, Direction::kRecvOnly);
+  CHECK(ReceivingReceiverForId(pc, "camera") == first);
+}
+
+TEST(ReceivingReceiver_TheNewestCountsWhenNoneReceives) {
+  Connection pc;
+  pc.Add("camera", Direction::kSendOnly);
+  auto again = pc.Add("camera", Direction::kStopped);
+  CHECK(ReceivingReceiverForId(pc, "camera") == again);
 }
 
 TEST(ReceivingReceiver_ASingleMatchNeverReadsTheTransceivers) {
   Connection pc;
-  auto only = pc.Add("camera", false);
-  CHECK(Find(pc, "camera") == only);
-  CHECK(Find(pc, "other") == nullptr);
+  auto only = pc.Add("camera", Direction::kInactive);
+  CHECK(ReceivingReceiverForId(pc, "camera") == only);
+  CHECK(ReceivingReceiverForId(pc, "other") == nullptr);
   CHECK(pc.transceiver_reads == 0);
 }
 

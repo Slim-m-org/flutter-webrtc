@@ -560,11 +560,7 @@ FlutterWebRTCBase::GetRtpSenderById(RTCPeerConnection* pc, std::string id) {
 libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver> ReceivingReceiverForId(
     RTCPeerConnection* pc,
     const std::string& id) {
-  return ReceivingReceiverForId(*pc, id, [](RTCRtpTransceiver& transceiver) {
-    const auto direction = transceiver.current_direction();
-    return direction == RTCRtpTransceiverDirection::kRecvOnly ||
-           direction == RTCRtpTransceiverDirection::kSendRecv;
-  });
+  return ReceivingReceiverForId(*pc, id);
 }
 
 libwebrtc::scoped_refptr<libwebrtc::RTCRtpReceiver>

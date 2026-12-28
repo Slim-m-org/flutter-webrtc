@@ -43,65 +43,131 @@ Future<int> addTracksWhileListingTransceivers({int rounds = 4}) async {
 /// Removes an incoming audio track and adds it again in a new media section, as
 /// a server may on a new subscription. Returns by how much the packet counter in
 /// its statistics grows in a second, before and after; needs a microphone.
-Future<(num, num)> packetRatesOfATrackAddedAgain() async {
-  final sender = await createPeerConnection(_config);
-  final receiver = await createPeerConnection(_config);
+Future<(num, num)> packetRatesOfATrackAddedAgain() =>
+    _withIncomingAudio((call) async {
+      final before = await _packetsPerSecond(call.first.receiver!);
+      await call.sender.setDirection(TransceiverDirection.Inactive);
+      await call.negotiate();
+      final again = await call.addAgain();
+      await call.negotiate(renameTrack: again);
+      return (
+        before,
+        await _packetsPerSecond((await call.nextTrack()).receiver!)
+      );
+    });
+
+/// Moves an incoming audio track to a new media section in one offer. Returns
+/// the packets in its statistics before that and between the offer and the
+/// answer, when the new section cannot have any yet; needs a microphone.
+Future<(num, num)> packetsOfATrackMovedByAnOffer() =>
+    _withIncomingAudio((call) async {
+      await Future<void>.delayed(_soundStarts);
+      final before = await _packets(call.first.receiver!);
+      await call.sender.setDirection(TransceiverDirection.Inactive);
+      final again = await call.addAgain();
+      late final num between;
+      await call.negotiate(
+        renameTrack: again,
+        beforeTheAnswer: () async =>
+            between = await _packets((await call.nextTrack()).receiver!),
+      );
+      return (before, between);
+    });
+
+typedef _Rename = ({String from, String to});
+
+/// Two connections in this app, with one audio track that flows between them.
+class _AudioCall {
+  _AudioCall(this._from, this._to, this._events, this._track);
+
+  final RTCPeerConnection _from;
+  final RTCPeerConnection _to;
+  final StreamIterator<RTCTrackEvent> _events;
+  final MediaStreamTrack _track;
+  late final RTCRtpTransceiver sender;
+  late final RTCTrackEvent first;
+
+  Future<RTCTrackEvent> nextTrack() async {
+    await _events.moveNext().timeout(_patience);
+    if (_events.current.track.id != first.track.id) {
+      throw StateError('the track came back as ${_events.current.track.id}');
+    }
+    return _events.current;
+  }
+
+  /// Sends the track in a new section; the next offer has to give it its old id.
+  Future<_Rename> addAgain() async {
+    final again =
+        await _addSender(_from, RTCRtpMediaType.RTCRtpMediaTypeAudio, _track);
+    return (from: again.sender.senderId, to: first.track.id!);
+  }
+
+  Future<void> negotiate({
+    _Rename? renameTrack,
+    Future<void> Function()? beforeTheAnswer,
+  }) async {
+    final offer = await _from.createOffer();
+    await _from.setLocalDescription(offer);
+    final sdp = renameTrack == null
+        ? offer.sdp
+        : offer.sdp!.replaceAll(renameTrack.from, renameTrack.to);
+    await _to.setRemoteDescription(RTCSessionDescription(sdp, offer.type));
+    await beforeTheAnswer?.call();
+    final answer = await _to.createAnswer();
+    await _to.setLocalDescription(answer);
+    await _from.setRemoteDescription(answer);
+  }
+}
+
+Future<T> _withIncomingAudio<T>(Future<T> Function(_AudioCall) scenario) async {
+  final from = await createPeerConnection(_config);
+  final to = await createPeerConnection(_config);
   final trackEvents = StreamController<RTCTrackEvent>();
-  receiver.onTrack = trackEvents.add;
+  to.onTrack = trackEvents.add;
   final events = StreamIterator(trackEvents.stream);
-  final toReceiver = <RTCIceCandidate>[];
-  final toSender = <RTCIceCandidate>[];
-  sender.onIceCandidate = toReceiver.add;
-  receiver.onIceCandidate = toSender.add;
+  final forTo = <RTCIceCandidate>[];
+  final forFrom = <RTCIceCandidate>[];
+  from.onIceCandidate = forTo.add;
+  to.onIceCandidate = forFrom.add;
   final microphone = await navigator.mediaDevices.getUserMedia({'audio': true});
   final track = microphone.getAudioTracks().single;
   try {
-    final first =
-        await _addSender(sender, RTCRtpMediaType.RTCRtpMediaTypeAudio, track);
-    await _negotiate(sender, receiver);
+    final call = _AudioCall(from, to, events, track)
+      ..sender =
+          await _addSender(from, RTCRtpMediaType.RTCRtpMediaTypeAudio, track);
+    await call.negotiate();
     // A candidate is refused before the descriptions are there.
     await Future<void>.delayed(const Duration(seconds: 1));
-    await Future.wait(toReceiver.map(receiver.addCandidate));
-    await Future.wait(toSender.map(sender.addCandidate));
+    await Future.wait(forTo.map(to.addCandidate));
+    await Future.wait(forFrom.map(from.addCandidate));
     await events.moveNext().timeout(_patience);
-    final firstTrack = events.current;
-    final before = await _packetsPerSecond(firstTrack.receiver!);
-
-    await first.setDirection(TransceiverDirection.Inactive);
-    await _negotiate(sender, receiver);
-
-    final second =
-        await _addSender(sender, RTCRtpMediaType.RTCRtpMediaTypeAudio, track);
-    await _negotiate(sender, receiver,
-        renameTrack: (from: second.sender.senderId, to: firstTrack.track.id!));
-    await events.moveNext().timeout(_patience);
-    if (events.current.track.id != firstTrack.track.id) {
-      throw StateError('the track came back as ${events.current.track.id}');
-    }
-    return (before, await _packetsPerSecond(events.current.receiver!));
+    call.first = events.current;
+    return await scenario(call);
   } finally {
     await events.cancel();
     await track.stop();
     await microphone.dispose();
-    await sender.dispose();
-    await receiver.dispose();
+    await from.dispose();
+    await to.dispose();
   }
 }
 
 const _patience = Duration(seconds: 20);
 
-Future<num> _packetsPerSecond(RTCRtpReceiver receiver) async {
-  Future<num> count() async => [
-        for (final report in await receiver.getStats())
-          if (report.type == 'inbound-rtp')
-            report.values['packetsReceived'] as num,
-      ].fold<num>(0, (sum, packets) => sum + packets);
+/// Sound needs a moment to flow after the descriptions are exchanged.
+const _soundStarts = Duration(seconds: 3);
 
-  // Sound needs a moment to flow after the descriptions are exchanged.
-  await Future<void>.delayed(const Duration(seconds: 3));
-  final before = await count();
+Future<num> _packets(RTCRtpReceiver receiver) async => [
+      for (final report in await receiver.getStats())
+        if (report.type == 'inbound-rtp')
+          report.values['packetsReceived'] as num,
+    ].fold<num>(0, (sum, packets) => sum + packets);
+
+Future<num> _packetsPerSecond(RTCRtpReceiver receiver) async {
+  await Future<void>.delayed(_soundStarts);
+  final before = await _packets(receiver);
   await Future<void>.delayed(const Duration(seconds: 1));
-  return await count() - before;
+  return await _packets(receiver) - before;
 }
 
 Future<RTCRtpTransceiver> _addSender(
@@ -116,20 +182,4 @@ Future<RTCRtpTransceiver> _addSender(
   return track == null
       ? pc.addTransceiver(kind: kind, init: init)
       : pc.addTransceiver(track: track, kind: kind, init: init);
-}
-
-Future<void> _negotiate(
-  RTCPeerConnection sender,
-  RTCPeerConnection receiver, {
-  ({String from, String to})? renameTrack,
-}) async {
-  final offer = await sender.createOffer();
-  await sender.setLocalDescription(offer);
-  final sdp = renameTrack == null
-      ? offer.sdp
-      : offer.sdp!.replaceAll(renameTrack.from, renameTrack.to);
-  await receiver.setRemoteDescription(RTCSessionDescription(sdp, offer.type));
-  final answer = await receiver.createAnswer();
-  await receiver.setLocalDescription(answer);
-  await sender.setRemoteDescription(answer);
 }

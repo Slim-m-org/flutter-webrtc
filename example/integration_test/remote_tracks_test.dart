@@ -22,4 +22,13 @@ void main() {
       expect(after, greaterThan(0));
     });
   });
+
+  testWidgets('a moved track has its own statistics before the answer',
+      (tester) async {
+    await tester.runAsync(() async {
+      final (before, between) = await packetsOfATrackMovedByAnOffer();
+      expect(before, greaterThan(0));
+      expect(between, 0);
+    });
+  });
 }
