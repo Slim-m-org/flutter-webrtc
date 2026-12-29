@@ -28,15 +28,13 @@ void ShareFrameLimiter::Stop() {
 }
 
 void ShareFrameLimiter::OnFrame(scoped_refptr<RTCVideoFrame> frame) {
-  if (on_hidden_) {
-    const bool hidden = frame->width() <= 1 && frame->height() <= 1;
-    if (hidden != hidden_) {
-      hidden_ = hidden;
-      on_hidden_(hidden);
-    }
-    if (hidden) {
-      return;
-    }
+  const bool hidden = IsPlaceholderFrame(frame->width(), frame->height());
+  if (on_hidden_ && hidden != hidden_) {
+    hidden_ = hidden;
+    on_hidden_(hidden);
+  }
+  if (hidden) {
+    return;
   }
   const auto now = std::chrono::steady_clock::now().time_since_epoch();
   if (!gate_.Admit(

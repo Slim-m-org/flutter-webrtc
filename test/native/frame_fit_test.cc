@@ -14,6 +14,7 @@ using flutter_webrtc_plugin::FitWithin;
 using flutter_webrtc_plugin::FrameFitter;
 using flutter_webrtc_plugin::FrameSize;
 using flutter_webrtc_plugin::I420View;
+using flutter_webrtc_plugin::IsPlaceholderFrame;
 using flutter_webrtc_plugin::RequestedFrameSize;
 using flutter_webrtc_plugin::ScaledI420;
 
@@ -68,6 +69,13 @@ TEST(ShareFit_ASourceWithinTheRequestPassesThrough) {
   FrameFitter fitter({1920, 1080});
   CHECK(fitter.Fit(exact.View()) == nullptr);
   CHECK(fitter.Fit(smaller.View()) == nullptr);
+}
+
+TEST(ShareFit_AHiddenWindowsSinglePixelIsNotAPicture) {
+  CHECK(IsPlaceholderFrame(1, 1));
+  CHECK(IsPlaceholderFrame(0, 0));
+  CHECK(!IsPlaceholderFrame(2, 2));
+  CHECK(!IsPlaceholderFrame(1, 600));
 }
 
 TEST(ShareFit_UltrawideKeepsItsAspectRatio) {

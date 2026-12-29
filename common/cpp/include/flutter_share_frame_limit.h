@@ -23,9 +23,9 @@ namespace flutter_webrtc_plugin {
 // little above the share's rate (see CapturerRate), so the frames above that
 // rate are dropped first, before they are scaled or copied.
 //
-// A minimized X11 window comes as frames of a single pixel. With `on_hidden`
-// those are not sent, so viewers keep the last picture, and it is told when
-// they begin and when the picture is back.
+// Frames of a single pixel (see IsPlaceholderFrame) are not sent, so viewers
+// keep the last picture. `on_hidden` is told when they begin and when the
+// picture is back.
 class ShareFrameLimiter
     : public RTCVideoRenderer<scoped_refptr<RTCVideoFrame>> {
  public:

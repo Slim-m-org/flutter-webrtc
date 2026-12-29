@@ -18,6 +18,13 @@ struct FrameSize {
   }
 };
 
+// A minimized or hidden window comes as a frame of a single pixel from X11 and
+// from the Windows capturer that asks the window to paint. It is no picture,
+// and libwebrtc on Windows ends the process when it is sent on.
+inline bool IsPlaceholderFrame(int width, int height) {
+  return width <= 1 && height <= 1;
+}
+
 // The width and height a getDisplayMedia "video" constraint asks for. A bare
 // number, or a map holding "exact", "ideal" or "max", sets a side; a side that
 // is absent or not positive stays 0, which means unbounded. Returns nothing
