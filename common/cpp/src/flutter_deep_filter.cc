@@ -18,7 +18,6 @@ namespace flutter_webrtc_plugin {
 namespace {
 
 // The model takes samples in [-1, 1]; the capture chain is on the int16 scale.
-constexpr float kFullScale = 32768.0f;
 
 }  // namespace
 
@@ -28,6 +27,8 @@ DeepFilter::Params DeepFilter::DefaultParams() {
 }
 
 #ifdef SLIMM_HAS_DFN
+
+constexpr float kFullScale = 32768.0f;
 
 struct DeepFilter::Impl {
   ~Impl() { slimm_dfn_free(dfn); }
