@@ -91,6 +91,7 @@ add_executable(thread_tests
   check_registry.cc
   main.cc
   "${ROOT}/common/cpp/src/flutter_app_share.cc"
+  "${ROOT}/common/cpp/src/flutter_share_frame_limit.cc"
   "${ROOT}/common/cpp/src/flutter_app_canvas.cc"
   "${ROOT}/common/cpp/src/flutter_app_output_size.cc"
   "${ROOT}/common/cpp/src/flutter_frame_fit.cc"

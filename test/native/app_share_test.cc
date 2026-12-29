@@ -11,6 +11,7 @@
 
 #include "check.h"
 #include "flutter_app_share.h"
+#include "flutter_share_frame_limit.h"
 #include "rtc_mediaconstraints.h"
 
 namespace libwebrtc {
@@ -372,6 +373,19 @@ TEST(AppShare_ClosesAWindowThatStaysMissing) {
   const int closed = closes;
   share.Stop();
   CHECK(closed == 1);
+}
+
+TEST(ShareLimit_AHiddenWindowsSinglePixelNeverReachesTheTrack) {
+  auto factory = std::make_shared<FakeFactory>();
+  auto capture = std::make_shared<FakeTrack>();
+  flutter_webrtc_plugin::ShareFrameLimiter limiter({1920, 1080}, 0);
+  limiter.Start(factory, capture, "share");
+  capture->Feed(1272, 715);
+  capture->Feed(1, 1);
+  capture->Feed(640, 360);
+  const std::vector<FrameSize> sent = factory->output->Sizes();
+  CHECK((sent == std::vector<FrameSize>{{1272, 715}, {640, 360}}));
+  limiter.Stop();
 }
 
 }  // namespace

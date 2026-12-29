@@ -2,6 +2,8 @@
 
 #include <chrono>
 
+#include "rtc_mediaconstraints.h"
+
 namespace flutter_webrtc_plugin {
 
 scoped_refptr<RTCVideoTrack> ShareFrameLimiter::Start(
@@ -10,7 +12,7 @@ scoped_refptr<RTCVideoTrack> ShareFrameLimiter::Start(
     const std::string& track_id) {
   capture_track_ = capture_track;
   output_source_ = factory->CreateCustomVideoSource(
-      "screen_capture_output", RTCMediaConstraints::Create());
+      "screen_capture_output", libwebrtc::RTCMediaConstraints::Create());
   scoped_refptr<RTCVideoTrack> output =
       factory->CreateVideoTrack(output_source_, track_id.c_str());
   capture_track_->AddRenderer(this);

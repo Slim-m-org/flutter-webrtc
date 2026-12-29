@@ -2,13 +2,25 @@
 #define FLUTTER_WEBRTC_PLUGIN_FLUTTER_SHARE_FRAME_LIMIT_H_
 
 #include <functional>
+#include <string>
 #include <utility>
 
 #include "flutter_frame_fit.h"
 #include "flutter_frame_rate_gate.h"
-#include "flutter_webrtc_base.h"
+#include "rtc_peerconnection_factory.h"
+#include "rtc_video_frame.h"
+#include "rtc_video_renderer.h"
+#include "rtc_video_source.h"
+#include "rtc_video_track.h"
 
 namespace flutter_webrtc_plugin {
+
+using libwebrtc::RTCPeerConnectionFactory;
+using libwebrtc::RTCVideoFrame;
+using libwebrtc::RTCVideoRenderer;
+using libwebrtc::RTCVideoSource;
+using libwebrtc::RTCVideoTrack;
+using libwebrtc::scoped_refptr;
 
 // Puts a size and a frame rate limit between a screen capturer and the track
 // that is published.
