@@ -21,8 +21,6 @@ constexpr auto kLostAfter = std::chrono::seconds(3);
 // Opening a window rebuilds the whole window list, so one that cannot be
 // captured, such as an untitled popup, is not tried again on every poll.
 constexpr auto kRetryOpenAfter = std::chrono::seconds(2);
-// A minimised or hidden window can report a placeholder frame of a pixel.
-constexpr int kMinFrameSide = 16;
 // A window missing from this many polls in a row is closed, so a cloaked one
 // is not closed and reopened.
 constexpr int kClosedAfterMisses = 2;

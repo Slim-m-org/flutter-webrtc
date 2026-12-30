@@ -15,19 +15,19 @@ void slimm_dfn_free(Dfn* dfn);
 
 namespace flutter_webrtc_plugin {
 
-namespace {
-
-// The model takes samples in [-1, 1]; the capture chain is on the int16 scale.
-constexpr float kFullScale = 32768.0f;
-
-}  // namespace
-
 DeepFilter::Params DeepFilter::DefaultParams() {
   const float keep = std::numeric_limits<float>::quiet_NaN();
   return {keep, keep, keep, keep};
 }
 
 #ifdef SLIMM_HAS_DFN
+
+namespace {
+
+// The model takes samples in [-1, 1]; the capture chain is on the int16 scale.
+constexpr float kFullScale = 32768.0f;
+
+}  // namespace
 
 struct DeepFilter::Impl {
   ~Impl() { slimm_dfn_free(dfn); }

@@ -18,6 +18,17 @@ struct FrameSize {
   }
 };
 
+// The smallest side of a frame that is sent on. libwebrtc's video adapter rounds
+// each side down to the encoder's alignment (up to 4), and a side that becomes 0
+// fails a check that ends the process, on Windows and Linux alike. A minimized or
+// hidden window comes as a single pixel from X11 and from the Windows capturer
+// that asks the window to paint.
+constexpr int kMinFrameSide = 16;
+
+inline bool IsTooSmallToSend(int width, int height) {
+  return width < kMinFrameSide || height < kMinFrameSide;
+}
+
 // The width and height a getDisplayMedia "video" constraint asks for. A bare
 // number, or a map holding "exact", "ideal" or "max", sets a side; a side that
 // is absent or not positive stays 0, which means unbounded. Returns nothing
@@ -76,6 +87,11 @@ struct AxisTaps {
 class FrameFitter {
  public:
   explicit FrameFitter(FrameSize limit) : limit_(limit) {}
+
+  // The size a frame of `source` is handed on at.
+  FrameSize SizeFor(FrameSize source) const {
+    return FitWithin(source, limit_);
+  }
 
   // Returns the scaled frame, or nullptr when `in` already fits and should
   // travel on untouched. The pointer stays valid until the next call.
