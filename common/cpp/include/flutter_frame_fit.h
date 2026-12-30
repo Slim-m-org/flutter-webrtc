@@ -18,11 +18,15 @@ struct FrameSize {
   }
 };
 
-// A minimized or hidden window comes as a frame of a single pixel from X11 and
-// from the Windows capturer that asks the window to paint. It is no picture,
-// and libwebrtc on Windows ends the process when it is sent on.
-inline bool IsPlaceholderFrame(int width, int height) {
-  return width <= 1 && height <= 1;
+// The smallest side of a frame that is sent on. libwebrtc's video adapter rounds
+// each side down to the encoder's alignment (up to 4), and a side that becomes 0
+// fails a check that ends the process, on Windows and Linux alike. A minimized or
+// hidden window comes as a single pixel from X11 and from the Windows capturer
+// that asks the window to paint.
+constexpr int kMinFrameSide = 16;
+
+inline bool IsTooSmallToSend(int width, int height) {
+  return width < kMinFrameSide || height < kMinFrameSide;
 }
 
 // The width and height a getDisplayMedia "video" constraint asks for. A bare
@@ -83,6 +87,11 @@ struct AxisTaps {
 class FrameFitter {
  public:
   explicit FrameFitter(FrameSize limit) : limit_(limit) {}
+
+  // The size a frame of `source` is handed on at.
+  FrameSize SizeFor(FrameSize source) const {
+    return FitWithin(source, limit_);
+  }
 
   // Returns the scaled frame, or nullptr when `in` already fits and should
   // travel on untouched. The pointer stays valid until the next call.

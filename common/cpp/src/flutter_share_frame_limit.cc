@@ -30,7 +30,12 @@ void ShareFrameLimiter::Stop() {
 }
 
 void ShareFrameLimiter::OnFrame(scoped_refptr<RTCVideoFrame> frame) {
-  const bool hidden = IsPlaceholderFrame(frame->width(), frame->height());
+  // The source is asked first, since fitting a side of 0 would divide by it.
+  bool hidden = IsTooSmallToSend(frame->width(), frame->height());
+  if (!hidden) {
+    const FrameSize sent = fitter_.SizeFor({frame->width(), frame->height()});
+    hidden = IsTooSmallToSend(sent.width, sent.height);
+  }
   if (on_hidden_ && hidden != hidden_) {
     hidden_ = hidden;
     on_hidden_(hidden);

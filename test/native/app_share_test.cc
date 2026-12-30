@@ -375,13 +375,19 @@ TEST(AppShare_ClosesAWindowThatStaysMissing) {
   CHECK(closed == 1);
 }
 
-TEST(ShareLimit_AHiddenWindowsSinglePixelNeverReachesTheTrack) {
+TEST(ShareLimit_AFrameTooThinToEncodeNeverReachesTheTrack) {
   auto factory = std::make_shared<FakeFactory>();
   auto capture = std::make_shared<FakeTrack>();
   flutter_webrtc_plugin::ShareFrameLimiter limiter({1920, 1080}, 0);
   limiter.Start(factory, capture, "share");
   capture->Feed(1272, 715);
   capture->Feed(1, 1);
+  capture->Feed(1, 600);
+  capture->Feed(2, 1);
+  capture->Feed(800, 3);
+  // Fitted into 1920x1080 these come to 1920x2 and 1920x10.
+  capture->Feed(3840, 5);
+  capture->Feed(3840, 20);
   capture->Feed(640, 360);
   const std::vector<FrameSize> sent = factory->output->Sizes();
   CHECK((sent == std::vector<FrameSize>{{1272, 715}, {640, 360}}));

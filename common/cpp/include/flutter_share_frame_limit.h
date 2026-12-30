@@ -35,8 +35,8 @@ using libwebrtc::scoped_refptr;
 // little above the share's rate (see CapturerRate), so the frames above that
 // rate are dropped first, before they are scaled or copied.
 //
-// Frames of a single pixel (see IsPlaceholderFrame) are not sent, so viewers
-// keep the last picture. `on_hidden` is told when they begin and when the
+// A frame too small to send, as it came or once fitted (see kMinFrameSide), is
+// held back, so viewers keep the last picture. `on_hidden` is told when they begin and when the
 // picture is back.
 class ShareFrameLimiter
     : public RTCVideoRenderer<scoped_refptr<RTCVideoFrame>> {
