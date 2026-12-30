@@ -2,6 +2,8 @@
 
 #include <chrono>
 
+#include "rtc_mediaconstraints.h"
+
 namespace flutter_webrtc_plugin {
 
 scoped_refptr<RTCVideoTrack> ShareFrameLimiter::Start(
@@ -10,7 +12,7 @@ scoped_refptr<RTCVideoTrack> ShareFrameLimiter::Start(
     const std::string& track_id) {
   capture_track_ = capture_track;
   output_source_ = factory->CreateCustomVideoSource(
-      "screen_capture_output", RTCMediaConstraints::Create());
+      "screen_capture_output", libwebrtc::RTCMediaConstraints::Create());
   scoped_refptr<RTCVideoTrack> output =
       factory->CreateVideoTrack(output_source_, track_id.c_str());
   capture_track_->AddRenderer(this);
@@ -28,15 +30,18 @@ void ShareFrameLimiter::Stop() {
 }
 
 void ShareFrameLimiter::OnFrame(scoped_refptr<RTCVideoFrame> frame) {
-  if (on_hidden_) {
-    const bool hidden = frame->width() <= 1 && frame->height() <= 1;
-    if (hidden != hidden_) {
-      hidden_ = hidden;
-      on_hidden_(hidden);
-    }
-    if (hidden) {
-      return;
-    }
+  // The source is asked first, since fitting a side of 0 would divide by it.
+  bool hidden = IsTooSmallToSend(frame->width(), frame->height());
+  if (!hidden) {
+    const FrameSize sent = fitter_.SizeFor({frame->width(), frame->height()});
+    hidden = IsTooSmallToSend(sent.width, sent.height);
+  }
+  if (on_hidden_ && hidden != hidden_) {
+    hidden_ = hidden;
+    on_hidden_(hidden);
+  }
+  if (hidden) {
+    return;
   }
   const auto now = std::chrono::steady_clock::now().time_since_epoch();
   if (!gate_.Admit(
